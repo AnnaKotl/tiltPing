@@ -29,7 +29,7 @@ class MonitorTests(unittest.TestCase):
         rules, groups, jobs = app.read_config(app.ROOT / 'watch.example.json')
         self.assertEqual(len(rules), 1)
         self.assertFalse(groups)
-        self.assertEqual({site for site, url in jobs}, {'olx', 'prom', 'shafa'})
+        self.assertEqual({site for site, url in jobs}, {'olx', 'prom'})
 
     def test_example_searches_can_run_together(self):
         cfg = json.loads((app.ROOT / 'watch.example.json').read_text())

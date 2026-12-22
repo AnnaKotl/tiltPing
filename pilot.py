@@ -137,7 +137,7 @@ class Pilot(menu.Menu):
         self.step = self.current = self.draft = None
         rows = []
         for r in self.rules():
-            state = "🟢" if r.get("enabled", True) else "⏸"
+            state = "🟢" if r.get("enabled", True) and sub.available(r) else "⏸"
             cost = (
                 f" · {r['budget_uah']:,} ₴".replace(",", " ")
                 if r.get("budget_uah")
@@ -174,7 +174,9 @@ class Pilot(menu.Menu):
         )
 
     def summary(self, r):
-        sources = [sub.SITES.get(k, "Особистий Telegram") for k in r["sources"]]
+        sources = [sub.SITES.get(k, "Особистий Telegram") for k in sub.available(r)]
+        if not sources:
+            sources = ["Shafa на паузі. Обери інше джерело"]
         return (
             searches.describe(r)
             + "\n"
@@ -186,7 +188,7 @@ class Pilot(menu.Menu):
     def detail(self):
         self.step = self.draft = None
         r = self.rule()
-        active = r.get("enabled", True)
+        active = r.get("enabled", True) and bool(sub.available(r))
         rows = [[("🔎 Перевірити сайти", "now"), ("Результати", "result0")]]
         if self.personal:
             rows.append([("Історія Telegram", "period")])
@@ -256,7 +258,7 @@ class Pilot(menu.Menu):
         reply = super().input(value)
         if self.step == "any":
             reply["text"] += (
-                "\nДля запиту на сайтах беру перші два варіанти, на Shafa один. Усі слова працюють як фільтр."
+                "\nДля запиту на сайтах беру перші два варіанти. Усі слова працюють як фільтр."
             )
         return reply
 
@@ -435,7 +437,7 @@ class Pilot(menu.Menu):
             self.step = "any"
             return self.view(
                 hint
-                + "Введи слова через кому. Найточнішу модель вкажи першою. Для запитів беру до двох варіантів, для Shafa один. Усі слова працюють як фільтр.\nЗараз · "
+                + "Введи слова через кому. Найточнішу модель вкажи першою. Для запитів беру до двох варіантів. Усі слова працюють як фільтр.\nЗараз · "
                 + ", ".join(self.draft["any"]),
                 [HOME],
             )
@@ -505,8 +507,10 @@ class Pilot(menu.Menu):
         if a.startswith("source_"):
             key = a[7:]
             chosen = self.draft["sources"]
+            if key not in sub.SITES and not (key == "tg" and self.personal):
+                return self.sources()
             if key in chosen:
-                if len(chosen) > 1:
+                if len(sub.available(self.draft)) > 1:
                     chosen.remove(key)
             else:
                 chosen.append(key)
@@ -523,7 +527,7 @@ class Pilot(menu.Menu):
             if a == "now" and not set(cfg["sources"]) & set(sub.SITES):
                 raise ValueError("Спочатку обери сайт у джерелах.")
             if a == "save" and self.current and cfg["any"] != self.rule()["any"]:
-                for site in sub.SITES:
+                for site in sub.LABELS:
                     cfg.pop(site, None)
             sid = sub.save_rule(self.db, self.owner, cfg, self.now, manual=a == "now")
             self.current = cfg["name"]

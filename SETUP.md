@@ -23,11 +23,11 @@ Edit the local `watch.json` and restart the process after changes. See [watch.ex
 | `any` | At least one keyword must match. Matching ignores case, punctuation and spacing. |
 | `require` / `exclude` | If provided, require one additional keyword or reject any listed keyword, respectively. |
 | `budget_uah` | Highlight prices at or below this amount. Higher and unknown prices still appear. |
-| `olx` / `prom` / `shafa` | Arrays of page slugs. Omit a site to skip it. |
+| `olx` / `prom` | Arrays of page slugs. Omit a site to skip it. |
 | `photo_price_groups` | Optional lowercase usernames of monitored Telegram sources. A photo with only a price caption between `photo_min_uah` and `budget_uah` can trigger an unverified alert without a keyword match. Set both bounds. |
 | `flags` | Optional labels for matching terms, e.g. `[{"all":["demo","unit"],"label":"Check condition"}]`. |
 
-Use the part of an existing OLX address between `q-` and the final slash. For Prom and Shafa, use the catalog filename without `.html` or `.xhtml`. Slugs accept ASCII letters, digits, hyphens and underscores. Run `python monitor.py --probe` after edits.
+Use the part of an existing OLX address between `q-` and the final slash. For Prom, use the catalog filename without `.html`. Shafa is paused globally. Existing Shafa settings are retained and skipped for scheduled scans, manual checks and probes. Slugs accept ASCII letters, digits, hyphens and underscores. Run `python monitor.py --probe` after edits.
 
 ### Share a search
 
@@ -103,7 +103,7 @@ Run `python monitor.py --once` from a scheduler on Linux or macOS. Standard cron
 
 ### Optional website-only cloud job
 
-Use a private environment with a persistent volume mounted at `/app/state` if the app is under `/app`. Use one replica and no public endpoint. Install Python dependencies and curl. The standalone default for Shafa is sandboxed Chromium. The Docker image uses Firefox for Shafa and for OLX when the HTTP response has no usable cards. Test browser support and memory limits before enabling either source.
+Use a private environment with a persistent volume mounted at `/app/state` if the app is under `/app`. Use one replica and no public endpoint. Install Python dependencies and curl. The Docker image uses Firefox for OLX when the HTTP response has no usable cards. Test browser support and memory limits before deployment.
 
 Provide `WATCH_JSON` as a secret environment variable containing a JSON object like watch.example.json. It overrides watch.json and must be set in the process environment. Leave groups empty and omit personal group filters. Set `READ_SITES=1`, `READ_GROUPS=0`, `BOT_TOKEN` and `CHAT_ID`. Keep user sessions and API credentials on the trusted group reader only. Use the same bot for delivery after pairing locally. Test the job manually before enabling a recurring schedule.
 
@@ -169,8 +169,8 @@ The reader pulls owner settings at minutes 18 and 48. It opens Telegram only whe
 
 - Invite up to three guests via `/admin`. Approve each guest separately. Revoke access to remove their searches, results and pending deliveries. Guests can keep three searches each. Invite and copy links are single-use and expire after 24 hours.
 - Select **Пульти** to create a model search. Use **Покоління й модуль** on an existing radio search to change priorities. The choices classify listing text and do not validate manufacturer configurations. M2 alone never implies MK2. A missing protocol does not mean the radio lacks ELRS. A 4-in-1 listing can match the non-ELRS preference. Editing the keywords converts the template to a custom search.
-- Source URLs come from fixed templates. Custom searches query the first two distinct terms on OLX and Prom and the first on Shafa. All alternatives filter the resulting titles. Put the most specific model first. Configured catalog slugs take precedence. An unrecognized page is reported as unavailable.
-- The Docker scanner processes pages sequentially. Only Shafa runs page scripts. On Linux the browser driver inherits a single CPU when the runtime permits it. The bot restores its original CPU set after starting the driver.
+- Source URLs come from fixed templates. Custom searches query the first two distinct terms on OLX and Prom. All alternatives filter the resulting titles. Put the most specific model first. Configured catalog slugs take precedence. An unrecognized page is reported as unavailable.
+- The Docker scanner processes pages sequentially. OLX fallback runs with page scripts disabled. On Linux the browser driver inherits a single CPU when the runtime permits it. The bot restores its original CPU set after starting the driver.
 - After each cycle, compare `container_peak_mib` in the service logs with the memory limit. It is the cgroup high-water mark since container startup, including browser processes. A missing reading appears as `None`. Verify the card counts for all sources alongside this value.
-- Identical successful pages are reused for ten minutes. On failure, dated matches from the last successful page can appear separately for up to seven days (256 cached pages). Cached fallback matches never trigger new listing alerts. A shared window allows 32 page requests including up to four Shafa pages per 30 minutes. Manual checks and activations share a fixed-window quota of four per hour per guest and twelve for the owner. These limits do not guarantee a hosting budget. Check peak memory, credit use and failed scans before adding users.
+- Identical successful pages are reused for ten minutes. On failure, dated matches from the last successful page can appear separately for up to seven days (256 cached pages). Cached fallback matches never trigger new listing alerts. A shared window allows 32 page requests per 30 minutes. Manual checks and activations share a fixed-window quota of four per hour per guest and twelve for the owner. These limits do not guarantee a hosting budget. Check peak memory, credit use and failed scans before adding users.
 - Failed alerts retry on later cycles. After five failed attempts, open `/stats` to retry your own queue. Use `/admin` to pause scans, `/restart` to reset a dialog and the provider dashboard to recover a stopped container. In-flight requests may complete. To roll back, disable the Worker schedule, remove the webhook without dropping updates, unload the synced reader, back up and remove its sync file and restore the standalone reader schedule. Start only one polling process. Keep the database and export changed searches before switching modes.

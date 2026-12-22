@@ -26,6 +26,42 @@ class Scans(unittest.IsolatedAsyncioTestCase):
         await s.cycle(self.db, 1, now, self.fetch)
         return self.db.execute("SELECT uid,payload FROM deliveries").fetchall()
 
+    async def test_paused_source_skips_existing_and_manual_jobs(self):
+        rule = dict(self.rule, sources=["olx", "shafa"], shafa=["test"])
+        self.assertEqual(list(s.pages(rule)), list(s.pages(self.rule)))
+        self.assertEqual(list(s.pages(dict(self.rule, sources=["shafa"]))), [])
+        s.save_rule(self.db, 1, rule, 0, manual=True)
+        messages = await self.run_at(0)
+        self.assertNotIn("Shafa", messages[0][1])
+        await self.run_at(3600)
+        self.assertEqual(
+            [call.args[0] for call in self.fetch.await_args_list], ["olx", "olx"]
+        )
+        self.assertEqual(s.rules_for(self.db, 1)[0]["shafa"], ["test"])
+        self.assertIsNone(
+            self.db.execute("SELECT 1 FROM counters WHERE bucket='renders'").fetchone()
+        )
+        with self.assertRaisesRegex(ValueError, "на паузі"):
+            s.save_rule(self.db, 1, dict(rule, sources=["shafa"]), 4000, manual=True)
+
+    async def test_old_shafa_only_subscription_does_not_retry_or_spend_quota(self):
+        import json
+
+        raw = json.dumps(dict(self.rule, sources=["shafa"]))
+        self.db.execute("UPDATE subs SET cfg=?, preview=1", (raw,))
+        self.assertEqual(await self.run_at(1), [])
+        self.fetch.assert_not_called()
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM counters").fetchone()[0], 0
+        )
+        cfg, due, preview, report = self.db.execute(
+            "SELECT cfg,due,preview,report FROM subs"
+        ).fetchone()
+        self.assertEqual(raw, cfg)
+        self.assertGreater(due, 1)
+        self.assertFalse(preview)
+        self.assertIn("Shafa на паузі", report)
+
     async def test_primary_and_secondary(self):
         self.assertEqual(await self.run_at(0), [])
         s.save_rule(self.db, 2, dict(self.rule, interval=30), 1)
@@ -107,4 +143,5 @@ class Scans(unittest.IsolatedAsyncioTestCase):
         self.fetch.side_effect = None
         notes = await self.run_at(10800)
         self.assertEqual(len(notes), 2)
+        self.assertIn("Повторю за розкладом", notes[0][1])
         self.assertIn("відновлено", notes[1][1])

@@ -167,7 +167,8 @@ class Endpoint(unittest.IsolatedAsyncioTestCase):
         report = self.db.execute(
             "SELECT report FROM subs WHERE name='Mini' AND uid=2"
         ).fetchone()[0]
-        for site in ("OLX", "Prom", "Shafa"):
+        self.assertNotIn("Shafa", report)
+        for site in ("OLX", "Prom"):
             self.assertIn(site + " · 1", report)
         self.assertTrue(
             any("OLX · 1" in c.args[1]["text"] for c in self.api.call_args_list)

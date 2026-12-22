@@ -17,6 +17,8 @@ class Item:
     url: str
 
 
+PAUSED = frozenset({"shafa"})
+
 SITES = {
     "olx": ("https://www.olx.ua/uk/list/q-{}/?search%5Border%5D=created_at%3Adesc", ('data-cy', 'l-card'),
             'a[data-testid="card-title-link"]', '[data-testid="ad-price"]',
@@ -31,6 +33,8 @@ SITES = {
 
 def pages(rule):
     for site, (template, *_) in SITES.items():
+        if site in PAUSED:
+            continue
         for slug in rule.get(site, []):
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', slug):
                 raise ValueError(f"Invalid {site} slug")
@@ -145,6 +149,8 @@ async def render(site, url):
 
 
 async def scan(site, url):
+    if site in PAUSED:
+        raise ValueError("Source is paused")
     if site != 'shafa':
         try:
             html = await asyncio.to_thread(fetch, url)

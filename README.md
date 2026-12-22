@@ -7,7 +7,7 @@ Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a 
 ## Use the hosted bot
 
 1. Open a personal invite and tap **Start**. The owner approves each guest.
-2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom and Shafa individually or together.
+2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom or both. Shafa is paused for all users.
 3. Activate the search for a first-page summary. Use `/menu` for results, changes, sharing and pauses. Use `/stats` for source errors and `/restart` to abandon a draft.
 
 Use **Пульти** for a TX16S, TX15, TX12, Pocket or Boxer. Select one model per search. Generation and radio protocol are optional preferences. Missing, mixed or conflicting details stay visible with a note. For a part, use a custom search with the model and a required word such as 'mount'.
@@ -36,13 +36,14 @@ Use Python 3.11+, curl and a POSIX shell. Run from the project root.
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m playwright install chromium
+python -m playwright install firefox
+export SITE_BROWSER=firefox
 cp -n watch.example.json watch.json
 python -m unittest -q
 python monitor.py --probe
 ```
 
-The probe requests the configured public pages, prints counts and sample links, then exits. It does not read Telegram, send messages or update the baseline. Shafa requires a browser. The local default is Chromium. The Docker image uses Firefox for Shafa and as a fallback for OLX. Linux hosts may need [Playwright system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+The probe requests the configured public pages, prints counts and sample links, then exits. It does not read Telegram, send messages or update the baseline. Firefox is optional for OLX fallback. Prom uses HTTP only. Linux hosts may need [Playwright system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
 
 ## Run the standalone monitor
 

@@ -11,8 +11,7 @@
         {"all": ["модул", "підходить"], "label": "можливий зовнішній модуль"}
       ],
       "olx": ["tx16s", "tx-16s"],
-      "prom": ["Radiomaster-tx16s"],
-      "shafa": ["radiomaster"]
+      "prom": ["Radiomaster-tx16s"]
     },
     {
       "name": "ELRS module",

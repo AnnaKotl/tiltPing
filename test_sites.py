@@ -77,6 +77,15 @@ class BrowserFallback(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(render.await_count, 2)
 
     @patch.dict(os.environ, SITE_BROWSER="firefox")
+    async def test_paused_source_never_starts_browser(self):
+        self.assertEqual(list(sites.pages({"shafa": ["test"]})), [])
+        with patch("sites.render") as render, patch("sites.fetch") as fetch:
+            with self.assertRaisesRegex(ValueError, "paused"):
+                await sites.scan("shafa", sites.SITES["shafa"][0].format("test"))
+            render.assert_not_called()
+            fetch.assert_not_called()
+
+    @patch("sites.PAUSED", frozenset())
     async def test_shafa_requires_real_cards(self):
         with (
             patch("sites.fetch") as fetch,

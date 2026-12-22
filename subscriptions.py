@@ -11,7 +11,8 @@ import monitor
 import sites
 
 INTERVALS = {30: "30 хв", 60: "1 год", 180: "3 год", 1440: "Доба", 10080: "Тиждень"}
-SITES = {"olx": "OLX", "prom": "Prom", "shafa": "Shafa"}
+LABELS = {"olx": "OLX", "prom": "Prom", "shafa": "Shafa"}
+SITES = {k: v for k, v in LABELS.items() if k not in sites.PAUSED}
 FIELDS = (
     "name",
     "any",
@@ -22,10 +23,14 @@ FIELDS = (
     "enabled",
     "interval",
     "sources",
-    *SITES,
+    *LABELS,
 )
 LIMIT = 3
 CACHE_TTL = 600
+
+
+def available(rule):
+    return [k for k in rule["sources"] if k in SITES or k == "tg"]
 
 
 def clean(rule):
@@ -142,7 +147,7 @@ def save_rule(db, uid, rule, now, manual=False):
     if not owner or owner[0] not in ("owner", "member"):
         raise ValueError("Доступ закрито.")
     is_owner = owner[0] == "owner"
-    allowed = set(SITES) | ({"tg"} if is_owner else set())
+    allowed = set(LABELS) | ({"tg"} if is_owner else set())
     if (
         cfg["interval"] not in INTERVALS
         or not cfg["sources"]
@@ -152,6 +157,8 @@ def save_rule(db, uid, rule, now, manual=False):
     old = db.execute(
         "SELECT id,cfg,checked FROM subs WHERE uid=? AND name=?", (uid, cfg["name"])
     ).fetchone()
+    if (manual or active) and not available(cfg):
+        raise ValueError("Shafa на паузі. Обери OLX або Prom у джерелах.")
     if not old and len(rules_for(db, uid)) >= (24 if is_owner else LIMIT):
         raise ValueError("Досягнуто ліміту пошуків.")
     before = json.loads(old[1]) if old else {}
@@ -232,6 +239,8 @@ def record(db, owner, row, pages_done, now):
         return
     key = cfg["name"] if uid == owner else f"guest/{uid}/{sid}"
     results, statuses = {}, [cfg["name"] + " · сайти"]
+    if not available(cfg):
+        statuses.append("Shafa на паузі. Обери OLX або Prom у джерелах.")
     fallback, prices, alerts = {}, {}, {}
 
     def queue(text):
@@ -303,6 +312,11 @@ def record(db, owner, row, pages_done, now):
         statuses.append(
             f"🕓 З попередніх перевірок · {len(stale)}. Актуальність невідома."
         )
+    if any(items is None for items in pages_done.values()):
+        retry = (
+            "Повторю за розкладом." if cfg.get("enabled", True) else "Спробуй пізніше."
+        )
+        statuses.append("Можуть бути пропуски. " + retry)
     report = "\n".join(statuses)
     if pages_done:
         tag = "failed/" + str(sid)

@@ -94,5 +94,5 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
                 patch('sys.argv', ['monitor.py', '--once']), patch.object(monitor,'send') as send, \
                 patch.object(monitor,'scan',new=AsyncMock(return_value=[])) as scan:
             self.assertEqual(await monitor.main(),0)
-            self.assertEqual(scan.await_count,4)
+            self.assertCountEqual([call.args[0] for call in scan.await_args_list], ['olx', 'olx', 'prom'])
             send.assert_not_called()
