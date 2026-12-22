@@ -173,6 +173,7 @@ class Service:
             await self.scan_event.wait()
             self.scan_event.clear()
             self.busy = True
+            started = time.monotonic()
             try:
                 async with asyncio.timeout(300):
                     await sub.cycle(self.db, self.owner)
@@ -181,6 +182,8 @@ class Service:
             finally:
                 self.mail_event.set()
                 self.busy = False
+                elapsed = time.monotonic() - started
+                print(f"Cycle duration_s={elapsed:.1f} container_peak_mib={memory_peak()}")
 
     def next_message(self, skip):
         for table, fields in [("replies", "data,mid"), ("deliveries", "payload,NULL")]:

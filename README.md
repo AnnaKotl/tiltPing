@@ -40,7 +40,7 @@ python -m unittest -q
 python monitor.py --probe
 ```
 
-The probe requests the configured public pages, prints counts and sample links, then exits. It does not read Telegram, send messages or update the baseline. Only Shafa requires Chromium. Linux hosts may need [Playwright system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+The probe requests the configured public pages, prints counts and sample links, then exits. It does not read Telegram, send messages or update the baseline. Shafa requires a browser. The local default is Chromium. The Docker image uses Firefox for Shafa and as a fallback for OLX. Linux hosts may need [Playwright system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
 
 ## Run the standalone monitor
 
