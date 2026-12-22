@@ -59,3 +59,7 @@ tmp/
 artifacts/
 screenshots/
 downloads/
+
+.wrangler/
+.dev.vars*
+node_modules/
