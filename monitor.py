@@ -70,33 +70,93 @@ def read_config(path=None):
     return rules, groups, jobs
 
 
-def alert(rule, item, drop=False):
-    # Never relay arbitrary seller text or URLs from Telegram.
-    label = 'Зниження ціни' if drop else 'Новий збіг'
-    flags = []
-    title = item.title
-    if item.key.startswith('tg/'):
-        flags.append('@' + item.url.split('/')[-2])
-    else:
-        flags.append(item.key.split('/')[0].upper())
-    if re.search(r'(?i)продан[оийаі]|sold\b', title):
-        flags.append('є згадка про продаж у минулому')
-    if re.search(r'(?i)\b(?:куплю|шукаю|ищу|придбаю)\b', title):
-        flags.append('можливо, шукають')
-    if rule['name'] == 'TX16S' and re.search(r'(?i)чохол|стік|перемикач|підвіси|тумблер|акумулятор|кейс|для пульта|корпус', title):
-        flags.append('можливий аксесуар')
+PIN = '📍'
+MAYBE = '▫️'
+UNKNOWN = 'ціна потребує уточнення'
+CHECK = 'Потрібно уточнити'
+
+
+def match_notes(rule, item):
+    title = item.title.casefold()
+    notes = []
+    if re.search(r'\b(?:продан[оийаі]|sold)\b', title):
+        notes.append('є згадка про продаж у минулому')
+    if re.search(r'\b(?:куплю|шукаю|ищу|придбаю|wtb)\b', title):
+        notes.append('можливо, шукають')
+    if re.search(r'на запчастини|на запчасти|під ремонт|несправн|не працює|for parts', title):
+        notes.append('можлива несправність')
+    if any(norm(x) in ('tx16s','tx16c') for x in [rule['name'], *rule.get('any', [])]):
+        if item.price and item.price <= 1000:
+            notes.append('низька ціна для TX16S, можливо, запчастина')
+        elif re.search(r'для (?:пульта|апаратури|radiomaster|[tт][xх])|підходить до|'
+                       r'сумісн\w* з (?:пультом|radiomaster|[tт][xх])|'
+                       r'запчастин|захисн\w* (?:скло|плівка)|stick end|'
+                       r'^\W*(?:продам\s+)?(?:чохол|стік|перемикач|підвіси|тумблер|акумулятор|'
+                       r'кейс|корпус|плата|gimbal|зовнішній модуль|модуль)|'
+                       r'(?:tx\s*-?\s*16[sс]|radiomaster)\s+(?:case|чохол|корпус|кейс|плата)\b', title):
+            notes.append('можливий аксесуар')
     for flag in rule.get('flags', []):
         if flag['all'] and all(norm(word) in norm(title) for word in flag['all']):
-            flags.append(flag['label'])
-    if item.price and rule.get('budget_uah') and item.price <= rule['budget_uah']:
-        flags.append('у межах бюджету')
-    price = f'≈ {item.price:,} грн'.replace(',', ' ') if item.price else 'ціна потребує уточнення'
-    if item.key.startswith('tg/'):
-        keywords = [s for s in ['MKII', 'MK2', 'MK3', 'MAX', 'ELRS', '4in1', 'AG01'] if norm(s) in norm(title)]
-        summary = ' · '.join(keywords)
+            notes.append(flag['label'])
+    return notes
+
+
+def alert(rule, item, drop=False, *, stale=False, repeated=False):
+    # Only allowlisted model tokens and the post permalink leave the Telegram reader.
+    tg = item.key.startswith('tg/')
+    notes = match_notes(rule, item)
+    strong = bool(item.price and not (notes or stale or repeated))
+    name = rule['name']
+    if tg:
+        source = '@' + item.url.split('/')[-2]
+        model = next((v for v in rule.get('any', []) if norm(v) in norm(item.title)
+                      and any(c.isdigit() for c in v) and norm(v) not in norm(name)
+                      and re.fullmatch(r'[a-zA-Z0-9 -]{2,32}', v)), None)
+        if model:
+            name += ' ' + model
+        tokens = ('MKIII', 'MKII', 'MK2', 'MK3', 'MAX', 'ELRS', '4in1', 'AG01')
+        name += ''.join(' ' + token for token in tokens
+                        if re.search(r'(?i)\b' + token + r'\b', item.title) and norm(token) not in norm(name))
     else:
-        summary = ' '.join(re.findall(r'[\w+–-]+', title))[:140]
-    return '\n'.join(x for x in [f'{label} · {rule["name"]} · {price}', ' · '.join(flags), summary, item.url] if x)
+        source = item.key.split('/')[0].upper()
+        name = ' '.join(re.findall(r'[\w+–-]+', item.title))[:120].strip() or name
+    price = f'{item.price:,} грн'.replace(',', ' ') if item.price else UNKNOWN
+    heading = f'{PIN if strong else MAYBE} {name} · {price}'
+    meta = [source]
+    if drop:
+        meta.append('Зниження ціни')
+    if strong and rule.get('budget_uah') and item.price <= rule['budget_uah']:
+        meta.append('у межах бюджету')
+    if not tg and norm(rule['name']) not in norm(name):
+        meta.append(rule['name'])
+    reason = ' · '.join(([CHECK] if item.price else []) + notes) if notes else ''
+    return '\n'.join(x for x in [heading, reason, ' · '.join(meta), item.url] if x)
+
+
+def listing_entities(text):
+    """Style only generated listing lines. Telegram offsets count UTF-16 units."""
+    def size(value):
+        return len(value.encode('utf-16-le')) // 2
+
+    entities = []
+    offset = 0
+    for raw in text.splitlines(keepends=True):
+        line = raw.rstrip('\r\n')
+        def span(kind, start, value):
+            if value:
+                entities.append(dict(type=kind, offset=offset + size(line[:start]), length=size(value)))
+        heading = re.fullmatch(r'(?:\d{2}\.\d{2} \d{2}:\d{2} · )?(📍|▫️) (.+?) · ([\d ]+ грн|ціна потребує уточнення)(?: · було .*)?', line)
+        if heading:
+            marker, name, price = heading.groups()
+            span('bold' if marker == PIN else 'italic', heading.start(2), name)
+            span('underline' if price == UNKNOWN else 'bold', heading.start(3), price)
+        elif line.startswith(CHECK + ' · '):
+            span('underline', 0, CHECK)
+            span('italic', len(CHECK)+3, line[len(CHECK)+3:])
+        elif line.startswith('🕓 Збережено '):
+            span('italic', 0, line)
+        offset += size(raw)
+    return entities
 
 
 class Store:
@@ -146,10 +206,10 @@ class Store:
                 if not self.db.execute('INSERT OR IGNORE INTO recent VALUES (?,?)', (key, now)).rowcount:
                     continue
                 if price:
-                    self.add(f'Фото без назви · {price} грн · модель невідома\n{item.url}')
+                    self.add(f'{MAYBE} Фото без назви · {price:,} грн\n{CHECK} · модель невідома\n{item.url}'.replace(',', ' '))
                     continue
                 fresh = self.db.execute('INSERT OR IGNORE INTO recent VALUES (?,?)', (digest, now)).rowcount
-                self.add(('' if fresh else REPEAT + '\n') + alert(rule, item))
+                self.add(('' if fresh else REPEAT + '\n') + alert(rule, item, repeated=not fresh))
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -158,6 +218,10 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def api(method, data):
+    if method in ('sendMessage', 'editMessageText') and 'entities' not in data and 'parse_mode' not in data:
+        entities = listing_entities(data.get('text', ''))
+        if entities:
+            data = dict(data, entities=entities)
     request = Request('https://api.telegram.org/bot' + os.environ['BOT_TOKEN'] + '/' + method,
                       data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'})
     with build_opener(NoRedirect).open(request, timeout=25) as response:

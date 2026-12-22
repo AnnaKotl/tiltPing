@@ -246,8 +246,8 @@ def record(db, owner, row, pages_done, now):
                             fallback[item.key] = (
                                 "🕓 Збережено "
                                 + at
-                                + " · "
-                                + monitor.alert(cfg, item).removeprefix("Новий збіг · ")
+                                + "\n"
+                                + monitor.alert(cfg, item, stale=True)
                             )
                 continue
             ready = db.execute(
@@ -273,9 +273,7 @@ def record(db, owner, row, pages_done, now):
                     "INSERT OR REPLACE INTO seen VALUES(?,?,?)",
                     (key, item.key, item.price or (old[0] if old else None)),
                 )
-                results[item.key] = monitor.alert(cfg, item).replace(
-                    "Новий збіг · ", "", 1
-                )
+                results[item.key] = monitor.alert(cfg, item)
             db.execute("INSERT OR IGNORE INTO initialized VALUES (?,?)", (key, url))
         status = (
             f"{label} · {len(hits)}"
@@ -306,7 +304,10 @@ def record(db, owner, row, pages_done, now):
             db.execute("DELETE FROM settings WHERE k=?", (tag,))
     budget = cfg.get("budget_uah")
     order = sorted(
-        results, key=lambda k: 0 if budget and prices[k] and prices[k] <= budget else 1
+        results, key=lambda k: (
+            not results[k].startswith(monitor.PIN),
+            not (budget and prices[k] and prices[k] <= budget),
+        )
     )
     matches = [results[k] for k in order] + stale
     if len(matches) > 120:

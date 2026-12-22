@@ -49,7 +49,7 @@ async def collect(client, dialogs, rule, days, end, stop, cancelled):
                     row = store.db.execute('SELECT id, text FROM queue LIMIT 1').fetchone()
                     if row:
                         store.db.execute('DELETE FROM queue WHERE id=?', (row[0],))
-                        results.append((msg.date, row[1].replace('Новий збіг · ', '', 1)))
+                        results.append((msg.date, row[1]))
             except (PreviewStopped, FloodWaitError):
                 raise
             except Exception as exc:

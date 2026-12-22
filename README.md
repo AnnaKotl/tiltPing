@@ -10,6 +10,8 @@ Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a 
 2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom and Shafa individually or together.
 3. Activate the search for a first-page summary. Use `/menu` for results, changes, sharing and pauses. Use `/stats` for source errors and `/restart` to abandon a draft.
 
+📍 marks a title match with a price and no detected warnings. ▫️ marks uncertain matches, including possible accessories and TX16S listings at or below 1,000 UAH. 🕓 marks cached results when a source fails. These labels do not verify sellers or stock.
+
 The budget highlights matches. Higher and unknown prices stay visible. A search link copies the keywords and budget for another approved user. Delivery history and access stay separate.
 
 | Mode | Sources | Schedule |
