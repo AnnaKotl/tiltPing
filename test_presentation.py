@@ -125,3 +125,49 @@ class Presentation(unittest.TestCase):
         results = json.loads(db.execute("SELECT results FROM subs").fetchone()[0])
         self.assertTrue(results[0].startswith("📍"))
         self.assertIn("запчастина", results[1])
+
+    def test_same_listing_different_intent(self):
+        item = Item("olx/h", "Тримач для TX16S", 450, "https://www.olx.ua/holder")
+        holder = {
+            "name": "Тримач",
+            "any": ["TX16S"],
+            "require": ["тримач", "mount"],
+            "budget_uah": 500,
+        }
+        for rule in (
+            holder,
+            dict(holder, name="TX16S"),
+            dict(holder, any=["тримач"], require=["TX16S"]),
+        ):
+            self.assertTrue(monitor.matches(rule, item.title))
+            msg = monitor.alert(rule, item)
+            self.assertTrue(msg.startswith("📍"), msg)
+            self.assertIn("у межах бюджету", msg)
+            self.assertNotIn("запчастина", msg)
+            self.assertNotIn("аксесуар", msg)
+        for rule in (self.radio, dict(self.radio, any=["ТХ16С", "TX-16S", "ТX16S"])):
+            self.assertTrue(monitor.matches(rule, item.title))
+            self.assertIn("запчастина", monitor.alert(rule, item))
+
+    def test_cheap_part_visible_in_both_feeds(self):
+        rule = {
+            "name": "Кріплення",
+            "any": ["TX16S"],
+            "require": ["тримач"],
+            "budget_uah": 500,
+        }
+        store = monitor.Store(":memory:")
+        self.addCleanup(store.db.close)
+        store.snapshot(rule, "url", [])
+        for i, price in enumerate([1, 50, 450, 500, 501]):
+            title = f"Тримач TX16S {price} грн"
+            store.snapshot(
+                rule,
+                "url",
+                [Item("olx/" + str(i), title, price, "https://www.olx.ua/test")],
+            )
+            store.telegram([rule], "demo1", i + 1, 2, title)
+        notes = [r[0] for r in store.db.execute("SELECT text FROM queue")]
+        self.assertEqual(len(notes), 10)
+        self.assertTrue(all(n.startswith("📍") for n in notes))
+        self.assertEqual(sum("у межах бюджету" in n for n in notes), 8)

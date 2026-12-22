@@ -76,6 +76,15 @@ UNKNOWN = 'ціна потребує уточнення'
 CHECK = 'Потрібно уточнити'
 
 
+def radio_search(rule):
+    # A model can also be a compatibility keyword in an accessory search.
+    aliases = {'tx16s', 'tx16c', 'radiomastertx16s', 'radiomastertx16c'}
+    variants = {'mk2', 'mk3', 'mkii', 'mkiii', 'elrs', 'max', 'ag01', '4in1', 'm2'}
+    return (norm(rule['name']) in aliases
+            and all(norm(term) in aliases for term in rule.get('any', []))
+            and all(norm(term) in variants for term in rule.get('require', [])))
+
+
 def match_notes(rule, item):
     title = item.title.casefold()
     notes = []
@@ -85,7 +94,7 @@ def match_notes(rule, item):
         notes.append('можливо, шукають')
     if re.search(r'на запчастини|на запчасти|під ремонт|несправн|не працює|for parts', title):
         notes.append('можлива несправність')
-    if any(norm(x) in ('tx16s','tx16c') for x in [rule['name'], *rule.get('any', [])]):
+    if radio_search(rule):
         if item.price and item.price <= 1000:
             notes.append('низька ціна для TX16S, можливо, запчастина')
         elif re.search(r'для (?:пульта|апаратури|radiomaster|[tт][xх])|підходить до|'
