@@ -1,0 +1,19 @@
+[Unit]
+Description=tiltPing listing alerts
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=900
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/tiltPing
+ExecStart=%h/tiltPing/.venv/bin/python -u monitor.py
+Restart=on-failure
+RestartSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

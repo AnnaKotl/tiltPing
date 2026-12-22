@@ -1,0 +1,22 @@
+{
+  "groups": [],
+  "searches": [
+    {
+      "name": "TX16S",
+      "any": ["TX16S", "TX16С"],
+      "require": [],
+      "exclude": [],
+      "budget_uah": 10000,
+      "olx": ["tx16s", "tx-16s"],
+      "prom": ["Radiomaster-tx16s"],
+      "shafa": ["radiomaster"]
+    },
+    {
+      "name": "ELRS module",
+      "enabled": false,
+      "any": ["ELRS", "ExpressLRS"],
+      "require": ["module", "модул"],
+      "olx": ["elrs"]
+    }
+  ]
+}
