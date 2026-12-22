@@ -88,7 +88,11 @@ async def render(site, url):
     async with async_playwright() as engine:
         env = {key: os.environ[key] for key in ('HOME', 'PATH', 'LANG', 'TMPDIR') if key in os.environ}
         if os.getenv('SITE_BROWSER') == 'firefox':
-            browser = await engine.firefox.launch(env=env)
+            browser = await engine.firefox.launch(env=env, firefox_user_prefs={
+                'dom.ipc.processCount': 1, 'dom.ipc.processCount.webIsolated': 1,
+                'browser.cache.memory.capacity': 4096, 'browser.cache.disk.enable': False,
+                'permissions.default.image': 2, 'layers.acceleration.disabled': True,
+            })
         else:
             browser = await engine.chromium.launch(chromium_sandbox=True, env=env)
         try:
@@ -104,8 +108,12 @@ async def render(site, url):
 
 
 async def scan(site, url):
-    if site == 'shafa' or (site == 'olx' and os.getenv('SITE_BROWSER') == 'firefox'):
-        html = await render(site, url)
-    else:
-        html = await asyncio.to_thread(fetch, url)
+    if site != 'shafa':
+        try:
+            html = await asyncio.to_thread(fetch, url)
+            return await asyncio.to_thread(parse, site, html)
+        except (subprocess.CalledProcessError, ValueError):
+            if site != 'olx' or os.getenv('SITE_BROWSER') != 'firefox':
+                raise
+    html = await render(site, url)
     return await asyncio.to_thread(parse, site, html)
