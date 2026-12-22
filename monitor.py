@@ -77,15 +77,35 @@ def radio_specs(title):
 
 
 def mixed_radios(title):
-    return sum(bool(p.search(title)) for p in MODELS.values()) > 1
+    other = re.search(r'\b(?:[ag]x[\s-]*1[25]|zorro|jumper|t20|t14|tx10|mt12)\b', title, re.I)
+    return int(bool(other)) + sum(bool(p.search(title)) for p in MODELS.values()) > 1
+
+
+def group_price(rule, title):
+    text = title.casefold()
+    if re.search(r'\b(?:в асортименті|в ассортименте|різні моделі|разные модели|ціни від|цены от|starting at)\b', text):
+        return True
+    if not radio_search(rule):
+        return False
+    gens, protocols = radio_specs(text)
+    return (mixed_radios(text) or len(gens) > 1
+            or ('ELRS' in protocols and '4-in-1' in protocols
+                and not re.search(r'зовнішн|внешн|external', text))
+            or bool(re.search(r'\b(?:пульти|пульты|пультів|пультов|transmitters)\b', text))
+            or bool(re.search(r'\b(?:mk|мк)\s*(2|3|iii|ii)\s*[,+/]\s*(?:mk|мк)\s*\1\s*[mм][аa][хx]\b', text)))
+
+
+def price_change(rule, item, old):
+    if group_price(rule, item.title):
+        return False, None
+    previous = old[0] if old else None
+    return bool(previous and item.price and item.price < previous), item.price or previous
 
 
 def radio_notes(radio, title):
     model = radio['model']
     notes = []
     gens, protocols = radio_specs(title)
-    if mixed_radios(title):
-        return ['кілька моделей, перевір комплектацію й ціну']
     if model in ('Pocket', 'Boxer') and not protocols and not re.search(
             r'radio[\s-]*master|радіомастер|радиомастер|пульт|апаратура|fpv|edgetx|gimbal', title):
         notes.append('уточни, чи це пульт RadioMaster')
@@ -158,7 +178,7 @@ def radio_search(rule):
             and all(norm(term) in variants for term in rule.get('require', [])))
 
 
-def match_notes(rule, item):
+def match_notes(rule, item, *, grouped=None):
     title = item.title.casefold()
     notes = []
     if re.search(r'\b(?:продан[оийаі]|sold)\b', title):
@@ -167,9 +187,15 @@ def match_notes(rule, item):
         notes.append('можливо, шукають')
     if re.search(r'на запчастини|на запчасти|під ремонт|несправн|не працює|for parts', title):
         notes.append('можлива несправність')
+    if grouped is None:
+        grouped = group_price(rule, title)
+    if grouped:
+        target = (rule.get('radio') or {}).get('model') or rule['name']
+        notes.append(f'Групове оголошення · перевір ціну для {target} в описі')
     if radio_search(rule):
         radio = rule.get('radio') or {'model': 'TX16S'}
-        notes.extend(radio_notes(radio, title))
+        if not grouped:
+            notes.extend(radio_notes(radio, title))
         if radio['model'] == 'TX16S' and item.price and item.price <= 1000:
             notes.append('низька ціна для TX16S, можливо, запчастина')
         elif re.search(r'для (?:пульта|апаратури|radiomaster|[tт][xх]|boxer|боксер|pocket|пок[еє]т)|підходить до|'
@@ -188,7 +214,8 @@ def match_notes(rule, item):
 def alert(rule, item, drop=False, *, stale=False, repeated=False):
     # Only allowlisted model tokens and the post permalink leave the Telegram reader.
     tg = item.key.startswith('tg/')
-    notes = match_notes(rule, item)
+    grouped = group_price(rule, item.title)
+    notes = match_notes(rule, item, grouped=grouped)
     strong = bool(item.price and not (notes or stale or repeated))
     name = rule['name']
     if tg:
@@ -203,7 +230,7 @@ def alert(rule, item, drop=False, *, stale=False, repeated=False):
             name = (rule.get('radio') or {}).get('model', 'TX16S')
             gens, protocols = radio_specs(item.title)
             tokens = ('MAX', 'AG01')
-            if mixed_radios(item.title):
+            if grouped:
                 gens, protocols, tokens = set(), set(), ()
             if len(gens) == 1:
                 gen = next(iter(gens))
@@ -217,15 +244,17 @@ def alert(rule, item, drop=False, *, stale=False, repeated=False):
         source = item.key.split('/')[0].upper()
         name = ' '.join(re.findall(r'[\w+–-]+', item.title))[:120].strip() or name
     price = f'{item.price:,} грн'.replace(',', ' ') if item.price else UNKNOWN
-    heading = f'{PIN if strong else MAYBE} {name} · {price}'
+    heading = f'{PIN if strong else MAYBE} {name} · {UNKNOWN if grouped else price}'
     meta = [source]
-    if drop:
+    if grouped and item.price:
+        meta.append(('Ціна в дописі' if tg else 'Ціна картки') + ' · ' + price)
+    if drop and not grouped:
         meta.append('Зниження ціни')
     if strong and rule.get('budget_uah') and item.price <= rule['budget_uah']:
         meta.append('у межах бюджету')
     if not tg and norm(rule['name']) not in norm(name):
         meta.append(rule['name'])
-    reason = ' · '.join(([CHECK] if item.price else []) + notes) if notes else ''
+    reason = ' · '.join(([CHECK] if item.price and not grouped else []) + notes) if notes else ''
     return '\n'.join(x for x in [heading, reason, ' · '.join(meta), item.url] if x)
 
 
@@ -246,6 +275,8 @@ def listing_entities(text):
             marker, name, price = heading.groups()
             span('bold' if marker == PIN else 'italic', heading.start(2), name)
             span('underline' if price == UNKNOWN else 'bold', heading.start(3), price)
+        elif 'Групове оголошення · ' in line:
+            span('underline', line.index('Групове оголошення'), 'Групове оголошення')
         elif line.startswith(CHECK + ' · '):
             span('underline', 0, CHECK)
             span('italic', len(CHECK)+3, line[len(CHECK)+3:])
@@ -276,10 +307,9 @@ class Store:
                 if not matches(rule, item.title):
                     continue
                 old = self.db.execute('SELECT price FROM seen WHERE rule=? AND k=?', (name, item.key)).fetchone()
-                drop = bool(old and old[0] and item.price and item.price < old[0])
+                drop, price = price_change(rule, item, old)
                 if ready and (not old or drop):
                     self.add(alert(rule, item, drop))
-                price = item.price or (old[0] if old else None)
                 self.db.execute('INSERT OR REPLACE INTO seen VALUES (?,?,?)', (name, item.key, price))
             self.db.execute('INSERT OR IGNORE INTO initialized VALUES (?,?)', (name, url))
 

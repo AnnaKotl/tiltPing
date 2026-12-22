@@ -270,7 +270,7 @@ def record(db, owner, row, pages_done, now):
                 old = db.execute(
                     "SELECT price FROM seen WHERE rule=? AND k=?", (key, item.key)
                 ).fetchone()
-                drop = bool(old and old[0] and item.price and item.price < old[0])
+                drop, tracked = monitor.price_change(cfg, item, old)
                 if not preview and ready and (not old or drop):
                     message = monitor.alert(cfg, item, drop)
                     if drop:
@@ -278,10 +278,10 @@ def record(db, owner, row, pages_done, now):
                             "\n", f" · було {old[0]:,} ₴".replace(",", " ") + "\n", 1
                         )
                     alerts[item.key] = message
-                prices[item.key] = item.price
+                prices[item.key] = item.price if tracked is not None else None
                 db.execute(
                     "INSERT OR REPLACE INTO seen VALUES(?,?,?)",
-                    (key, item.key, item.price or (old[0] if old else None)),
+                    (key, item.key, tracked),
                 )
                 results[item.key] = monitor.alert(cfg, item)
             db.execute("INSERT OR IGNORE INTO initialized VALUES (?,?)", (key, url))

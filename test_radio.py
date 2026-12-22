@@ -78,8 +78,8 @@ class RadioTests(unittest.TestCase):
 
     def test_multiple_products_do_not_inherit_each_others_specs(self):
         msg = note(rule(), "TX12 та Boxer MAX MK3 AG01 ELRS")
-        self.assertIn("кілька моделей", msg)
-        self.assertEqual(msg.splitlines()[0], "▫️ TX12 · 5 900 грн")
+        self.assertIn("Групове оголошення", msg)
+        self.assertEqual(msg.splitlines()[0], "▫️ TX12 · ціна потребує уточнення")
 
     def test_telegram_delivery_order(self):
         store = owner_sync.FolderStore(":memory:")
@@ -241,3 +241,89 @@ class RadioFlow(unittest.TestCase):
         self.assertEqual(only["radio"], rule("TX16S", "MK3", "ELRS")["radio"])
         self.assertEqual(only["id"], 1)
         self.assertEqual(only["any"], ["tx16s"])
+
+
+class GroupedPrices(unittest.TestCase):
+    def setUp(self):
+        self.rule = dict(rule("TX16S"), budget_uah=12000, sources=["olx"])
+        self.item = Item(
+            "olx/a",
+            "Пульти RadioMaster TX12 TX15 MAX TX16S MK2 + MK2 MAX MK3 AX12 GX15",
+            6599,
+            "https://www.olx.ua/test",
+        )
+
+    def test_show_card_price_as_reference(self):
+        from test_presentation import styled
+
+        msg = monitor.alert(self.rule, self.item, drop=True)
+        self.assertTrue(msg.startswith("▫️"))
+        self.assertIn("перевір ціну для TX16S в описі", msg)
+        self.assertIn("Ціна картки · 6 599 грн", msg)
+        self.assertNotIn("у межах бюджету", msg)
+        self.assertNotIn("Зниження", msg)
+        self.assertIn(("underline", monitor.UNKNOWN), styled(msg))
+        self.assertIn(("underline", "Групове оголошення"), styled(msg))
+        self.assertNotIn(("bold", "6 599 грн"), styled(msg))
+        self.assertTrue(msg.endswith(self.item.url))
+
+    def test_single_and_multi(self):
+        for title in (
+            "TX16S MK2 / MKIII",
+            "TX16S МК2 + МК2 МАХ",
+            "TX16S ELRS/4in1",
+            "TX16S і GX15",
+            "TX16S та Боксер",
+            "Пульти TX16S",
+            "TX16S різні моделі",
+        ):
+            self.assertTrue(monitor.group_price(self.rule, title), title)
+        for title in (
+            "TX16S MKII (MK2) MAX + акумулятор",
+            "TX16S MK3 з кейсом",
+            "TX16S 4in1 та зовнішній модуль ELRS",
+        ):
+            self.assertFalse(monitor.group_price(self.rule, title), title)
+        self.assertFalse(
+            monitor.group_price(
+                dict(name="Тримач", any=["тримач"]), "Тримач для TX16S та TX12"
+            )
+        )
+        self.assertTrue(
+            monitor.group_price(
+                dict(name="Тримач", any=["тримач"]), "Тримач в асортименті"
+            )
+        )
+
+    def test_no_fake_price_drop(self):
+        from dataclasses import replace
+
+        for hosted in (True, False):
+            store = monitor.Store(":memory:")
+            db = store.db
+            self.addCleanup(db.close)
+            if hosted:
+                sub.setup(db, 1, [self.rule], 1)
+                row = db.execute("SELECT id,uid,cfg,preview,rev FROM subs").fetchone()
+
+            def scan(items):
+                if hosted:
+                    sub.record(db, 1, row, {("olx", "url"): items}, 1)
+                else:
+                    store.snapshot(self.rule, "url", items)
+
+            scan([])
+            scan([self.item])
+            scan([replace(self.item, price=5000)])
+            self.assertIsNone(db.execute("SELECT price FROM seen").fetchone()[0])
+            single = replace(self.item, title="TX16S MK2", price=4500)
+            scan([single])
+            scan([replace(single, price=4200)])
+            query = (
+                "SELECT payload FROM deliveries" if hosted else "SELECT text FROM queue"
+            )
+            messages = [r[0] for r in db.execute(query)]
+            self.assertEqual(len(messages), 2)
+            self.assertIn("Групове оголошення", messages[0])
+            self.assertIn("Зниження", messages[1])
+            self.assertIn("4 200", messages[1])

@@ -14,6 +14,8 @@ Use **Пульти** for a TX16S, TX15, TX12, Pocket or Boxer. Select one model 
 
 📍 marks a title match with a price and no detected warnings. ▫️ marks uncertain matches, including possible accessories and offers at or below 1,000 UAH in the dedicated TX16S radio search. A compatibility keyword alone never applies the radio warning. There is no minimum price for keyword matches. 🕓 marks cached results when a source fails. These labels do not verify sellers or stock.
 
+For a detected multi-model offer, the card price is shown for reference only. It never triggers a budget highlight or a price drop. Check the exact version in the description. Detection uses titles and Telegram captions.
+
 The budget highlights matches. Higher and unknown prices stay visible. A search link copies the keywords, radio preferences and budget for another approved user. Delivery history and access stay separate.
 
 | Mode | Sources | Schedule |
