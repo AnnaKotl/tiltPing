@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gosu ca-ce
     && python -m playwright install --with-deps firefox \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 scanner
-COPY scheduled.py monitor.py sites.py batch.py start.sh ./
-RUN chmod 755 /app/start.sh
+COPY scheduled.py monitor.py sites.py batch.py cloud.py subscriptions.py pilot.py menu.py searches.py start.sh ./
+RUN chmod 755 /app/start.sh && chmod 644 /app/*.py \
+    && gosu scanner python -c "import cloud, pilot, subscriptions"
 CMD ["/app/start.sh"]

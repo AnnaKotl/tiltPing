@@ -8,3 +8,8 @@
 !start.sh
 !requirements.txt
 !railway.json
+!cloud.py
+!pilot.py
+!subscriptions.py
+!searches.py
+!menu.py

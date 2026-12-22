@@ -2,18 +2,23 @@
 
 Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a Telegram message with the source link when a listing appears or its price drops.
 
-**Status** · Experimental. Alerts are in Ukrainian. The process runs on your machine or server and needs persistent local storage.
+**Private beta** · Ukrainian bot interface. Invited users need only Telegram. Self-hosting requires Python 3.11+, a bot token and persistent SQLite storage.
 
-| Source | Input | Default schedule |
+## Use the hosted bot
+
+1. Open a personal invite and tap **Start**. The owner approves each guest.
+2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom and Shafa individually or together.
+3. Activate the search for a first-page summary. Use `/menu` for results, changes, sharing and pauses. Use `/stats` for source errors and `/restart` to abandon a draft.
+
+The budget highlights matches. Higher and unknown prices stay visible. A search link copies the keywords and budget for another approved user. Delivery history and access stay separate.
+
+| Mode | Sources | Schedule |
 | --- | --- | --- |
-| OLX Ukraine | Search results sorted by newest | 3 min |
-| Prom.ua | Catalog pages | 10 min |
-| Shafa | Catalog pages rendered in Chromium | 15 min |
-| Telegram | New posts in selected public groups and channels | While connected |
+| [Hosted beta](SETUP.md#hosted-beta) | Marketplace pages | 30 min, 1 h, 3 h, daily or weekly |
+| [Personal reader](SETUP.md#hourly-folder-reader-on-macos) | Selected public Telegram groups and channels | Owner only, while the Mac is awake |
+| [Standalone](SETUP.md#scheduled-scans) | Configured pages and optional Telegram sources | Continuous or scheduled |
 
-For hourly checks, schedule `python monitor.py --once` with persistent storage. It scans each page once, catches up on Telegram messages since the previous batch, flushes queued alerts and exits. See [scheduled scans](SETUP.md#scheduled-scans).
-
-The first successful scan of each page sets a baseline without sending alerts. Later scans compare listing IDs and prices against SQLite. A new result can be an older listing that moved onto the first page. Continuous mode processes incoming Telegram posts without replaying history.
+The hosted website service operates independently of the owner's computer. Guests can view recommended public markets under `/settings`. Only the owner can query their local Telegram folder.
 
 ## Try it without a Telegram account
 
@@ -31,7 +36,7 @@ python monitor.py --probe
 
 The probe requests the configured public pages, prints counts and sample links, then exits. It does not read Telegram, send messages or update the baseline. Only Shafa requires Chromium. Linux hosts may need [Playwright system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
 
-## Run the monitor
+## Run the standalone monitor
 
 1. Edit `watch.json` to select products and sources. The [example](watch.example.json) enables one radio search and includes optional module, battery and whoop searches.
 2. Follow the [setup guide](SETUP.md) to pair a dedicated Telegram bot. Reading Telegram groups is optional.
@@ -39,15 +44,17 @@ The probe requests the configured public pages, prints counts and sample links, 
 
 On macOS, the [hourly folder reader](SETUP.md#hourly-folder-reader-on-macos) can follow a Telegram folder while a separate host scans websites. Add or remove public chats in Telegram to change the next scan.
 
-The optional [private Telegram menu](SETUP.md#private-telegram-menu) lets the paired owner create searches, set a budget, pause individual rules and preview 24 hours, 7 days or 14 days of folder history. It runs on the Mac and does not change website jobs.
+The standalone [private Telegram menu](SETUP.md#private-telegram-menu) lets the paired owner create searches, set a budget, pause individual rules and preview 24 hours, 7 days or 14 days of folder history. It runs on the Mac and does not change website jobs.
 
 To share a search, [copy a single rule](SETUP.md#share-a-search) into a separate installation. Keep `.env`, `watch.json` and `state/` private. The optional Telegram reader creates a full user session. Website monitoring only needs the bot.
+
+Standalone scans set a silent initial baseline. Later runs alert on new IDs or price drops. A new result may be an older listing that moved onto the first page.
 
 ## Limits
 
 - Only the first page of each configured result set is scanned. Layout changes or access restrictions can interrupt a source.
 - Prices are estimates in UAH. A match does not verify availability, condition or seller identity.
 - Photo candidates use captions only. The Telegram reader does not download media, follow seller links or contact sellers.
-- While the host sleeps, delivery pauses. Scheduled scans can recover accessible Telegram posts after wake. Listings removed between scans may be missed.
+- While the local reader sleeps, personal folder checks pause. Scheduled scans can recover accessible Telegram posts after wake. Listings removed between scans may be missed.
 
 See [configuration, deployment and recovery](SETUP.md) for operating details.

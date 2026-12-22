@@ -6,3 +6,8 @@
 !scheduled.py
 !start.sh
 !requirements.txt
+!cloud.py
+!pilot.py
+!subscriptions.py
+!searches.py
+!menu.py

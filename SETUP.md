@@ -1,6 +1,6 @@
 # Setup and operations
 
-Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
+For the shared bot, see [Hosted beta](#hosted-beta). Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
 
 ## Pair a Telegram bot
 
@@ -11,7 +11,7 @@ Complete the [local setup](README.md#try-it-without-a-telegram-account) first. R
 
 To deliver to a private channel instead, grant the bot permission to post there. Keep `CHAT_ID` configured and set `CHANNEL_ID` to the numeric channel ID starting with `-100`. Check the membership and repeat the delivery test. The bot checks the channel type and rejects public usernames.
 
-## Configure searches
+## Configure standalone searches
 
 Edit the local `watch.json` and restart the process after changes. See [watch.example.json](watch.example.json) for a working example.
 
@@ -60,6 +60,8 @@ Enter your API ID and hash at the prompts or set `API_ID` and `API_HASH` in the 
 - To disable automatic startup, run `launchctl bootout "gui/$(id -u)/app.tiltping.reader"` and move `~/Library/LaunchAgents/app.tiltping.reader.plist` out of LaunchAgents.
 
 ## Private Telegram menu
+
+Use this section only for standalone installations. The hosted bot uses a webhook.
 
 This optional macOS agent accepts commands only from the paired owner in the paired private bot chat. Use a dedicated bot with no webhook or other polling client. Complete folder setup first. Run these commands from the checkout after an update.
 
@@ -126,10 +128,40 @@ Use `systemctl --user restart watch.service` after config changes and `systemctl
 - Keep `state/watch.sqlite` across restarts. It holds the baseline and outgoing queue. In continuous mode failed deliveries retry after 60 seconds. Three consecutive page failures trigger an alert and polling backs off to at most one hour. Scheduled jobs retry on the next run.
 - If a session leaks, terminate the **tiltPing reader** session under Telegram **Settings → Devices** from a trusted device. Revoke exposed bot tokens through BotFather. Stopping the process does not revoke credentials.
 
-### Railway website deployment
+## Hosted beta
 
-Use a dedicated service with a persistent volume mounted at `/app/state`. Set `WATCH_JSON` as described above. No inbound domain is needed. The Linux image uses Firefox for OLX and Shafa. Local scans default to curl for OLX and sandboxed Chromium for Shafa.
+Use one bot, one Railway replica, one persistent volume and one Cloudflare scheduled Worker. Keep the Telegram user session on the owner's Mac. Website scanning and guest accounts work without a Mac.
 
-The container runs `scheduled.py` once. When the bot is not yet paired, successful scans still write baselines and queue new matches. Set `BOT_TOKEN` and `CHAT_ID` in the service variables after pairing. Deploy the updated variables. The next run drains the queue. Do not upload a Telegram account session.
+### Provision
 
-Verify the live cron expression `17 * * * *` and restart policy `NEVER` in Railway after deploying. For CLI uploads, the platform may require explicitly setting both service properties. Check cron history for completed runs and inspect counts per source. A successful build alone does not confirm access to listings. Deactivate the schedule when monitoring is no longer needed.
+1. [Pair the bot](#pair-a-telegram-bot) with a private owner chat. Generate three independent URL-safe secrets of at least 32 characters. Keep them in a secret manager. Use the following service variables.
+
+| Variable | Value |
+| --- | --- |
+| `BOT_TOKEN`, `CHAT_ID`, `BOT_USERNAME` | Bot credentials, positive owner ID and bot username without @ |
+| `WEBHOOK_SECRET` | Telegram webhook verification token |
+| `CLOCK_SECRET` | Scheduled invocation key |
+| `READER_SECRET` | Key for the owner's outbound sync |
+| `WATCH_JSON` | Initial website config with empty groups. Omit private filters. |
+| `SEED_RULES` | Optional JSON array of search rules including paused rules. Overrides initial website config once. |
+| `RECOMMENDED` | Optional comma-separated public market usernames |
+| `PORT` | 8080 |
+
+2. Deploy the Dockerfile with a volume at `/app/state`. Disable Railway cron, enable serverless sleep and select on-failure restarts with three retries. Use the generated HTTPS domain on the configured port. Verify the live settings after upload. Without `WEBHOOK_SECRET` the image runs the standalone one-shot job.
+3. Confirm `GET /health` returns 200 and unauthenticated POST requests to `/tick`, `/reader` and `/bot` return 403. The first boot imports settings and preserves existing website keys and prices. Subsequent changes live in SQLite. Protect the volume and its backups.
+4. From `scheduler/`, run `node test.mjs`, then `wrangler deploy --secrets-file /private/path/clock.json`. Use a private JSON object with only `ORIGIN` (the HTTPS Railway origin) and `CLOCK_SECRET`. Choose a unique Worker name for your installation. The Worker has no public route. It posts to `/tick` at minutes 17 and 47 UTC.
+5. Stop any long poller for this bot. For the local agent use `python3 mac_reader.py menu-off`. Use Telegram [setWebhook](https://core.telegram.org/bots/api#setwebhook) with the HTTPS origin plus `/bot`, `secret_token` matching `WEBHOOK_SECRET`, `max_connections=1` and allowed updates `message` and `callback_query`. Keep pending updates. Confirm the URL with getWebhookInfo and open `/menu`. Register the commands in `pilot.COMMANDS` for private chats and add `/admin` for the owner.
+6. Check `GET /status` with a bearer clock key for counters and the last trigger. A POST to `/tick` with the same key requests one cycle of due rules. HTTP 202 acknowledges the request. Check `/stats` for source outcomes.
+
+### Optional owner sync
+
+Connect the [local folder reader](#hourly-folder-reader-on-macos) first. Run `python3 mac_reader.py prepare` after code updates. Unload the reader using the command above. In its runtime directory, create `state/sync.json` with mode 600 and only `ORIGIN` and `READER_SECRET`. Move the previous reader plist to a private backup, then run `python3 mac_reader.py resume` to install the new schedule.
+
+The reader pulls owner settings at minutes 18 and 48. It opens Telegram only when needed. Slower rules hold matches locally until their delivery slot. If the service cannot confirm the active rules, the reader skips that run. History requests expire after a day. One pending request is supported at a time. Local previews return up to 25 matches. Only the owner receives them.
+
+### Operations
+
+- Invite up to three guests via `/admin`. Approve each guest separately. Revoke access to remove their searches, results and pending deliveries. Guests can keep three searches each. Invite and copy links are single-use and expire after 24 hours.
+- Source URLs come from fixed templates. Custom searches query the first two distinct terms on OLX and Prom and the first on Shafa. All alternatives filter the resulting titles. Put the most specific model first. Configured catalog slugs take precedence. An unrecognized page is reported as unavailable.
+- Identical successful pages are reused for ten minutes. A shared window allows 32 page requests including up to four Shafa pages per 30 minutes. Manual checks and activations share a fixed-window quota of four per hour per guest and twelve for the owner. These limits do not guarantee a hosting budget. Check peak memory, credit use and failed scans before adding users.
+- Use `/admin` to pause scans, `/restart` to reset a dialog and the provider dashboard to recover a stopped container. In-flight requests may complete. To roll back, disable the Worker schedule, remove the webhook without dropping updates, unload the synced reader, back up and remove its sync file and restore the standalone reader schedule. Start only one polling process. Keep the database and export changed searches before switching modes.
