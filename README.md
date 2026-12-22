@@ -10,9 +10,11 @@ Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a 
 2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom and Shafa individually or together.
 3. Activate the search for a first-page summary. Use `/menu` for results, changes, sharing and pauses. Use `/stats` for source errors and `/restart` to abandon a draft.
 
+Use **Пульти** for a TX16S, TX15, TX12, Pocket or Boxer. Select one model per search. Generation and radio protocol are optional preferences. Missing, mixed or conflicting details stay visible with a note. For a part, use a custom search with the model and a required word such as 'mount'.
+
 📍 marks a title match with a price and no detected warnings. ▫️ marks uncertain matches, including possible accessories and offers at or below 1,000 UAH in the dedicated TX16S radio search. A compatibility keyword alone never applies the radio warning. There is no minimum price for keyword matches. 🕓 marks cached results when a source fails. These labels do not verify sellers or stock.
 
-The budget highlights matches. Higher and unknown prices stay visible. A search link copies the keywords and budget for another approved user. Delivery history and access stay separate.
+The budget highlights matches. Higher and unknown prices stay visible. A search link copies the keywords, radio preferences and budget for another approved user. Delivery history and access stay separate.
 
 | Mode | Sources | Schedule |
 | --- | --- | --- |

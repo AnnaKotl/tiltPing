@@ -53,6 +53,7 @@ def snapshot(db, owner, now):
                     "id": r["id"],
                     "name": r["name"],
                     "any": r["any"],
+                    **({"radio": r["radio"]} if r.get("radio") else {}),
                     "require": r.get("require", []),
                     "budget_uah": r.get("budget_uah"),
                     "interval": r["interval"],

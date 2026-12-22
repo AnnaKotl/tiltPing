@@ -58,7 +58,7 @@ async def collect(client, dialogs, rule, days, end, stop, cancelled):
     finally:
         store.db.close()
     check(stop, cancelled)
-    results.sort(reverse=True)
+    results.sort(key=lambda row: (row[1].startswith(monitor.PIN), row[0]), reverse=True)
     title = (f'{rule["name"]} · {PERIODS[days]} · Telegram\n'
              f'Джерела {len(dialogs)-len(failed)}/{len(dialogs)} · Повідомлень {count} · Збігів {len(results)}')
     if failed:

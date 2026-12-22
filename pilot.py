@@ -7,6 +7,7 @@ import secrets
 import time
 
 import menu
+import monitor
 import searches
 import subscriptions as sub
 from menu import HOME
@@ -64,6 +65,7 @@ def help_text(admin):
         + "\n".join(f"/{k} — {v}" for k, v in COMMANDS.items())
         + ("\n/admin — Запрошення й доступ" if admin else "")
         + "\n\nОбери шаблон або введи свої слова. Задай бюджет і частоту, потім увімкни пошук. "
+        "У шаблоні «Пульти» обери модель, покоління й модуль. Інші версії отримають примітку. "
         "Бюджет підсвічує вигідні збіги. Дорожчі й без ціни також видно. "
         "Перевіряю першу сторінку сайтів. Наявність уточнюй у продавця."
         "\n\n📍 Збіг за описом із ціною\n▫️ Варто уточнити ціну, товар або стан\n🕓 Збережена видача при збої сайту"
@@ -187,6 +189,8 @@ class Pilot(menu.Menu):
         rows = [[("🔎 Перевірити сайти", "now"), ("Результати", "result0")]]
         if self.personal:
             rows.append([("Історія Telegram", "period")])
+        if monitor.radio_search(r) and not r.get("require"):
+            rows.append([("Покоління й модуль", "versions")])
         rows += [
             [("Бюджет", "price"), ("Слова", "edit")],
             [("Частота", "freq"), ("Джерела", "sources")],
@@ -327,10 +331,84 @@ class Pilot(menu.Menu):
             return self.detail()
         if a == "new":
             self.step = self.current = self.draft = None
-            rows = [[(r["name"], "preset" + str(i))] for i, r in enumerate(PRESETS)]
+            rows = [[("🎮 Пульти", "radios")]]
+            rows.extend(
+                [[(r["name"], "preset" + str(i))] for i, r in enumerate(PRESETS) if i]
+            )
             return self.view(
                 "Що шукаємо?", *rows, [("✏️ Власний пошук", "custom")], [HOME]
             )
+        if a == "radios":
+            buttons = [(name, "model_" + name) for name in monitor.RADIOS]
+            return self.view(
+                "Який пульт шукаємо? Для кількох моделей створи окремі пошуки.",
+                buttons[:3],
+                buttons[3:],
+                [("Інша модель або деталь", "custom")],
+                [HOME],
+            )
+        if a.startswith("model_") or a == "versions":
+            if a == "versions":
+                self.draft = self.rule().copy()
+                model = (self.draft.get("radio") or {}).get("model", "TX16S")
+            else:
+                model = a[6:]
+                existing = next(
+                    (
+                        r
+                        for r in self.rules()
+                        if r["name"].casefold() == model.casefold()
+                    ),
+                    None,
+                )
+                if existing:
+                    if not monitor.radio_search(existing):
+                        raise ValueError(
+                            "Ця назва вже зайнята. Створи власний пошук під іншою назвою."
+                        )
+                    self.current = existing["name"]
+                    return self.detail()
+                self.draft = dict(name=model, any=monitor.RADIOS[model], enabled=False)
+                if model == "TX16S":
+                    self.draft.update(PRESETS[0])
+            self.draft.setdefault(
+                "radio", {"model": model, "generation": "", "protocol": ""}
+            )
+            current = self.draft["radio"]["generation"]
+            self.step = "generation"
+            return self.view(
+                f"{model} · Яке покоління в пріоритеті?\nЯкщо версію не вказано, оголошення залишиться з приміткою.",
+                [
+                    (
+                        ("✓ " if self.current and label == current else "")
+                        + (label or "Будь-яке"),
+                        f"gen{i}",
+                    )
+                    for i, label in enumerate(monitor.GENERATIONS)
+                ],
+                [HOME],
+            )
+        if a.startswith("gen"):
+            radio = self.draft["radio"]
+            radio["generation"] = monitor.GENERATIONS[int(a[3:])]
+            self.step = "protocol"
+            buttons = [
+                (
+                    ("✓ " if self.current and label == radio["protocol"] else "")
+                    + (label or "Будь-який"),
+                    f"proto{i}",
+                )
+                for i, label in enumerate(monitor.PROTOCOLS)
+            ]
+            return self.view(
+                f"{radio['model']} · Який модуль у пріоритеті?\nБез ELRS — якщо про це сказано прямо або вказано 4-in-1.",
+                buttons[:2],
+                buttons[2:],
+                [HOME],
+            )
+        if a.startswith("proto"):
+            self.draft["radio"]["protocol"] = monitor.PROTOCOLS[int(a[5:])]
+            return self.review() if self.current else self.amount()
         if a == "custom":
             return super().click("new")
         if a.startswith("preset"):
@@ -348,9 +426,15 @@ class Pilot(menu.Menu):
             return self.amount()
         if a == "edit":
             self.draft = self.rule().copy()
+            hint = (
+                "Зміна слів замінить шаблон пульта на власний пошук.\n"
+                if self.draft.pop("radio", None)
+                else ""
+            )
             self.step = "any"
             return self.view(
-                "Введи слова через кому. Найточнішу модель вкажи першою. Для запитів беру до двох варіантів, для Shafa один. Усі слова працюють як фільтр.\nЗараз · "
+                hint
+                + "Введи слова через кому. Найточнішу модель вкажи першою. Для запитів беру до двох варіантів, для Shafa один. Усі слова працюють як фільтр.\nЗараз · "
                 + ", ".join(self.draft["any"]),
                 [HOME],
             )

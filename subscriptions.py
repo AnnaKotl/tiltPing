@@ -15,6 +15,7 @@ SITES = {"olx": "OLX", "prom": "Prom", "shafa": "Shafa"}
 FIELDS = (
     "name",
     "any",
+    "radio",
     "require",
     "exclude",
     "budget_uah",
@@ -40,6 +41,13 @@ def pages(rule):
         dict.fromkeys(re.sub(r"[^\w]+", "-", v.lower()).strip("-") for v in rule["any"])
     )
     terms = [t for t in terms if t][:3]
+    if radio := rule.get("radio"):
+        model = radio["model"].lower()
+        terms = (
+            ["radiomaster-" + model, "пульт-" + model]
+            if model in ("pocket", "boxer")
+            else [model, "tx-" + model[2:]]
+        )
     for site in SITES:
         if site not in sources or rule.get(site):
             continue
@@ -143,7 +151,9 @@ def save_rule(db, uid, rule, now, manual=False):
     if not old and len(rules_for(db, uid)) >= (24 if is_owner else LIMIT):
         raise ValueError("Досягнуто ліміту пошуків.")
     before = json.loads(old[1]) if old else {}
-    changed = any(cfg.get(k) != before.get(k) for k in ("any", "require", "sources"))
+    changed = any(
+        cfg.get(k) != before.get(k) for k in ("any", "require", "sources", "radio")
+    )
     preview = manual or (
         active
         and (changed or not before.get("enabled", False) and not (old and old[2]))
@@ -218,7 +228,7 @@ def record(db, owner, row, pages_done, now):
         return
     key = cfg["name"] if uid == owner else f"guest/{uid}/{sid}"
     results, statuses = {}, [cfg["name"] + " · сайти"]
-    fallback, prices = {}, {}
+    fallback, prices, alerts = {}, {}, {}
 
     def queue(text):
         db.execute(
@@ -267,7 +277,7 @@ def record(db, owner, row, pages_done, now):
                         message = message.replace(
                             "\n", f" · було {old[0]:,} ₴".replace(",", " ") + "\n", 1
                         )
-                    queue(message)
+                    alerts[item.key] = message
                 prices[item.key] = item.price
                 db.execute(
                     "INSERT OR REPLACE INTO seen VALUES(?,?,?)",
@@ -304,11 +314,15 @@ def record(db, owner, row, pages_done, now):
             db.execute("DELETE FROM settings WHERE k=?", (tag,))
     budget = cfg.get("budget_uah")
     order = sorted(
-        results, key=lambda k: (
+        results,
+        key=lambda k: (
             not results[k].startswith(monitor.PIN),
             not (budget and prices[k] and prices[k] <= budget),
-        )
+        ),
     )
+    for key in order:
+        if key in alerts:
+            queue(alerts[key])
     matches = [results[k] for k in order] + stale
     if len(matches) > 120:
         report += "\nПоказую перші 120 збігів."

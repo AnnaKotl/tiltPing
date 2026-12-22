@@ -47,7 +47,7 @@ def validate(data, local):
             json.dumps(
                 {
                     k: record[k]
-                    for k in ("name", "any", "require", "budget_uah")
+                    for k in ("name", "any", "require", "budget_uah", "radio")
                     if record.get(k)
                 }
             )
@@ -117,8 +117,8 @@ class FolderStore(monitor.Store):
         with self.db:
             for sid, slot in self.due.items():
                 self.db.execute(
-                    "INSERT INTO queue(text) SELECT text FROM held WHERE sid=? ORDER BY rowid",
-                    (sid,),
+                    "INSERT INTO queue(text) SELECT text FROM held WHERE sid=? ORDER BY text LIKE ? DESC, rowid",
+                    (sid, monitor.PIN + "%"),
                 )
                 self.db.execute("DELETE FROM held WHERE sid=?", (sid,))
                 if ok:

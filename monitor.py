@@ -36,11 +36,82 @@ def norm(text):
     return value.translate(str.maketrans('тхс', 'txc'))
 
 
+RADIOS = {
+    'TX16S': ['TX16S', 'TX16С'],
+    'TX15': ['TX15'],
+    'TX12': ['TX12'],
+    'Pocket': ['Pocket', 'Покет', 'Покєт'],
+    'Boxer': ['Boxer', 'Боксер'],
+}
+GENERATIONS = ('', 'MK2', 'MK3')
+PROTOCOLS = ('', 'ELRS', '4-in-1', 'Без ELRS')
+MODEL_PATTERNS = {
+    'TX16S': r'[tт][\s_-]*[xх][\s_-]*16[\s_-]*[sс]',
+    'TX15': r'[tт][\s_-]*[xх][\s_-]*15',
+    'TX12': r'[tт][\s_-]*[xх][\s_-]*12',
+    'Pocket': r'pocket(?!book)|пок[еє]т(?!бук)',
+    'Boxer': r'boxer|боксер(?!ськ|ск)',
+}
+MODELS = {k: re.compile(r'(?<![0-9])(?:' + v + r')(?!\d)', re.I) for k, v in MODEL_PATTERNS.items()}
+ELRS = r'(?:[eеє][\s.-]*[lл][\s.-]*[rр][\s.-]*[sс]|express[\s-]*lrs)'
+NEGATED = re.compile(
+    r'\b(?:без|no|without|не)\s+(?:(?:вбудованого|встроенного|модуля|internal)\s+)*' + ELRS
+    + '|' + ELRS + r'\s*(?:нема[є]?|відсутн\w*|нет)\b'
+)
+MULTI = re.compile(r'4[\s-]*(?:in|в|у)[\s-]*1(?!\d)')
+
+
+def radio_specs(title):
+    text = unicodedata.normalize('NFKC', title).casefold().replace('і', 'i')
+    gens = set()
+    for v in re.findall(r'(?:[mм][kк]|mark)[\s._-]*(iii|ii|[23])(?![i\d])', text):
+        gens.add('MK2' if v in ('ii', '2') else 'MK3')
+    protocols = set()
+    if NEGATED.search(text):
+        protocols.add('Без ELRS')
+    if re.search(ELRS, NEGATED.sub('', text)):
+        protocols.add('ELRS')
+    if MULTI.search(text):
+        protocols.add('4-in-1')
+    return gens, protocols
+
+
+def mixed_radios(title):
+    return sum(bool(p.search(title)) for p in MODELS.values()) > 1
+
+
+def radio_notes(radio, title):
+    model = radio['model']
+    notes = []
+    gens, protocols = radio_specs(title)
+    if mixed_radios(title):
+        return ['кілька моделей, перевір комплектацію й ціну']
+    if model in ('Pocket', 'Boxer') and not protocols and not re.search(
+            r'radio[\s-]*master|радіомастер|радиомастер|пульт|апаратура|fpv|edgetx|gimbal', title):
+        notes.append('уточни, чи це пульт RadioMaster')
+    for key, label, found in [('generation', 'покоління', gens), ('protocol', 'модуль', protocols)]:
+        want = radio.get(key)
+        if not want:
+            continue
+        if not found:
+            notes.append(f'не вказано {label} ({want})')
+        elif key == 'protocol' and 'ELRS' in found and (
+                len(found) > 1 or re.search(r'зовнішн|внешн|external|під elrs', title)):
+            notes.append('уточни вбудований модуль')
+        elif len(found) > 1 and key == 'generation':
+            notes.append('вказано кілька поколінь')
+        elif want not in found and not (want == 'Без ELRS' and '4-in-1' in found):
+            notes.append(f'вказано {sorted(found)[0]}, бажано {want}')
+    return notes
+
+
 def matches(rule, text):
     value = norm(text)
     def hit(words):
         return any(norm(word) and norm(word) in value for word in words)
-    return (hit(rule['any']) and (not rule.get('require') or hit(rule['require']))
+    radio = rule.get('radio')
+    main = bool(MODELS[radio['model']].search(unicodedata.normalize('NFKC', text))) if radio else hit(rule['any'])
+    return (main and (not rule.get('require') or hit(rule['require']))
             and not hit(rule.get('exclude', [])))
 
 
@@ -77,6 +148,8 @@ CHECK = 'Потрібно уточнити'
 
 
 def radio_search(rule):
+    if rule.get('radio'):
+        return True
     # A model can also be a compatibility keyword in an accessory search.
     aliases = {'tx16s', 'tx16c', 'radiomastertx16s', 'radiomastertx16c'}
     variants = {'mk2', 'mk3', 'mkii', 'mkiii', 'elrs', 'max', 'ag01', '4in1', 'm2'}
@@ -95,14 +168,16 @@ def match_notes(rule, item):
     if re.search(r'на запчастини|на запчасти|під ремонт|несправн|не працює|for parts', title):
         notes.append('можлива несправність')
     if radio_search(rule):
-        if item.price and item.price <= 1000:
+        radio = rule.get('radio') or {'model': 'TX16S'}
+        notes.extend(radio_notes(radio, title))
+        if radio['model'] == 'TX16S' and item.price and item.price <= 1000:
             notes.append('низька ціна для TX16S, можливо, запчастина')
-        elif re.search(r'для (?:пульта|апаратури|radiomaster|[tт][xх])|підходить до|'
+        elif re.search(r'для (?:пульта|апаратури|radiomaster|[tт][xх]|boxer|боксер|pocket|пок[еє]т)|підходить до|'
                        r'сумісн\w* з (?:пультом|radiomaster|[tт][xх])|'
                        r'запчастин|захисн\w* (?:скло|плівка)|stick end|'
                        r'^\W*(?:продам\s+)?(?:чохол|стік|перемикач|підвіси|тумблер|акумулятор|'
-                       r'кейс|корпус|плата|gimbal|зовнішній модуль|модуль)|'
-                       r'(?:tx\s*-?\s*16[sс]|radiomaster)\s+(?:case|чохол|корпус|кейс|плата)\b', title):
+                       r'кейс|корпус|плата|тримач|кріплення|mount|holder|case|gimbal|зовнішній модуль|модуль)|'
+                       r'(?:tx\s*-?\s*(?:16[sс]|12|15)|radiomaster|pocket|boxer|боксер|пок[еє]т)\s+(?:case|чохол|корпус|кейс|плата|тримач|mount|holder)\b', title):
             notes.append('можливий аксесуар')
     for flag in rule.get('flags', []):
         if flag['all'] and all(norm(word) in norm(title) for word in flag['all']):
@@ -124,6 +199,18 @@ def alert(rule, item, drop=False, *, stale=False, repeated=False):
         if model:
             name += ' ' + model
         tokens = ('MKIII', 'MKII', 'MK2', 'MK3', 'MAX', 'ELRS', '4in1', 'AG01')
+        if radio_search(rule):
+            name = (rule.get('radio') or {}).get('model', 'TX16S')
+            gens, protocols = radio_specs(item.title)
+            tokens = ('MAX', 'AG01')
+            if mixed_radios(item.title):
+                gens, protocols, tokens = set(), set(), ()
+            if len(gens) == 1:
+                gen = next(iter(gens))
+                roman = 'MKII' if gen == 'MK2' else 'MKIII'
+                name += ' ' + (roman if roman in item.title.upper() else gen)
+            if len(protocols) == 1:
+                name += ' ' + next(iter(protocols))
         name += ''.join(' ' + token for token in tokens
                         if re.search(r'(?i)\b' + token + r'\b', item.title) and norm(token) not in norm(name))
     else:
