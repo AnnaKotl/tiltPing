@@ -128,7 +128,8 @@ class FolderTests(unittest.IsolatedAsyncioTestCase):
             prompt.assert_not_called()
 
     def test_job_is_hourly_and_secret_free(self):
-        job = plistlib.loads(plistlib.dumps(mac_reader.job()))
+        job = plistlib.loads(plistlib.dumps(mac_reader.job(synced=False)))
+        self.assertEqual(mac_reader.job(synced=True)['StartCalendarInterval'], [{'Minute': 18}, {'Minute': 48}])
         self.assertEqual(job['StartCalendarInterval'], {'Minute': 17})
         self.assertTrue(job['RunAtLoad'])
         self.assertNotIn('EnvironmentVariables', job)

@@ -152,7 +152,7 @@ def save_rule(db, uid, rule, now, manual=False):
         raise ValueError("Ліміт швидких перевірок. Спробуй через годину.")
     due = (
         now
-        if preview or not old or not before.get("enabled", True)
+        if preview or not old or not old[2] or not before.get("enabled", True)
         else old[2] + cfg["interval"] * 60
     )
     if old:
@@ -172,9 +172,7 @@ def save_rule(db, uid, rule, now, manual=False):
 
 
 def results_page(report, results, page=0):
-    lines = [report]
-    for item in results[page * 5 : page * 5 + 5]:
-        lines.append(item)
+    lines = [report, *results[page * 5 : page * 5 + 5]]
     if len(results) > 5:
         lines.append(
             f"Сторінка {page + 1} з {(len(results) + 4) // 5} · далі через /menu → пошук → Результати"
@@ -196,11 +194,17 @@ async def fetch_page(db, site, url, now, scan):
     items = await asyncio.wait_for(scan(site, url), timeout=50)
     if not items:
         raise ValueError("unrecognized")
+    items = [i for i in items if len(i.url) <= 360]
+    if not items:
+        raise ValueError("invalid link length")
     with db:
-        db.execute("DELETE FROM cache WHERE ts<=?", (now - CACHE_TTL,))
+        db.execute("DELETE FROM cache WHERE ts<=?", (now - 7 * 86400,))
         db.execute(
             "INSERT OR REPLACE INTO cache VALUES(?,?,?)",
             (url, now, json.dumps([asdict(i) for i in items[:100]])),
+        )
+        db.execute(
+            "DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache ORDER BY ts DESC, rowid DESC LIMIT -1 OFFSET 256)"
         )
     return items[:100]
 
@@ -214,6 +218,7 @@ def record(db, owner, row, pages_done, now):
         return
     key = cfg["name"] if uid == owner else f"guest/{uid}/{sid}"
     results, statuses = {}, [cfg["name"] + " · сайти"]
+    fallback, prices = {}, {}
 
     def queue(text):
         db.execute(
@@ -229,6 +234,21 @@ def record(db, owner, row, pages_done, now):
         for url, items in jobs:
             if items is None:
                 failures += 1
+                cached = db.execute(
+                    "SELECT ts,items FROM cache WHERE url=? AND ts>?",
+                    (url, now - 7 * 86400),
+                ).fetchone()
+                if cached:
+                    at = time.strftime("%d.%m %H:%M UTC", time.gmtime(cached[0]))
+                    for data in json.loads(cached[1]):
+                        item = sites.Item(**data)
+                        if monitor.matches(cfg, item.title):
+                            fallback[item.key] = (
+                                "🕓 Збережено "
+                                + at
+                                + " · "
+                                + monitor.alert(cfg, item).removeprefix("Новий збіг · ")
+                            )
                 continue
             ready = db.execute(
                 "SELECT 1 FROM initialized WHERE rule=? AND url=?", (key, url)
@@ -242,7 +262,13 @@ def record(db, owner, row, pages_done, now):
                 ).fetchone()
                 drop = bool(old and old[0] and item.price and item.price < old[0])
                 if not preview and ready and (not old or drop):
-                    queue(monitor.alert(cfg, item, drop))
+                    message = monitor.alert(cfg, item, drop)
+                    if drop:
+                        message = message.replace(
+                            "\n", f" · було {old[0]:,} ₴".replace(",", " ") + "\n", 1
+                        )
+                    queue(message)
+                prices[item.key] = item.price
                 db.execute(
                     "INSERT OR REPLACE INTO seen VALUES(?,?,?)",
                     (key, item.key, item.price or (old[0] if old else None)),
@@ -259,6 +285,11 @@ def record(db, owner, row, pages_done, now):
         if failures and failures < len(jobs):
             status += " · часткова перевірка"
         statuses.append(("🟠 " if failures else "🟢 ") + status)
+    stale = [v for k, v in fallback.items() if k not in results]
+    if stale:
+        statuses.append(
+            f"🕓 З попередніх перевірок · {len(stale)}. Актуальність невідома."
+        )
     report = "\n".join(statuses)
     if pages_done:
         tag = "failed/" + str(sid)
@@ -273,7 +304,14 @@ def record(db, owner, row, pages_done, now):
             if count >= 3 and not preview:
                 queue("Перевірки відновлено · " + cfg["name"])
             db.execute("DELETE FROM settings WHERE k=?", (tag,))
-    matches = list(results.values())[:60]
+    budget = cfg.get("budget_uah")
+    order = sorted(
+        results, key=lambda k: 0 if budget and prices[k] and prices[k] <= budget else 1
+    )
+    matches = [results[k] for k in order] + stale
+    if len(matches) > 120:
+        report += "\nПоказую перші 120 збігів."
+        matches = matches[:120]
     if preview and pages_done:
         queue(results_page(report, matches))
     due = (

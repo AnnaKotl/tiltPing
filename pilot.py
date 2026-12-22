@@ -247,7 +247,12 @@ class Pilot(menu.Menu):
                 "💡 Запит на шаблон\n" + self.label + "\n" + " ".join(value.split()),
             )
             return self.view("Дякую! Пропозицію додано в чергу.", [HOME])
-        return super().input(value)
+        reply = super().input(value)
+        if self.step == "any":
+            reply["text"] += (
+                "\nДля запиту на сайтах беру перші два варіанти, на Shafa один. Усі слова працюють як фільтр."
+            )
+        return reply
 
     def admin_panel(self):
         rows = [[("Створити запрошення", "invite")]]
@@ -333,18 +338,44 @@ class Pilot(menu.Menu):
                 r["name"].casefold() == self.draft["name"].casefold()
                 for r in self.rules()
             ):
-                raise ValueError("Уже є такий пошук. Відкрий його в меню.")
+                self.current = next(
+                    r["name"]
+                    for r in self.rules()
+                    if r["name"].casefold() == self.draft["name"].casefold()
+                )
+                return self.detail()
             return self.amount()
+        if a == "edit":
+            self.draft = self.rule().copy()
+            self.step = "any"
+            return self.view(
+                "Введи слова через кому. Найточнішу модель вкажи першою. Для запитів беру до двох варіантів, для Shafa один. Усі слова працюють як фільтр.\nЗараз · "
+                + ", ".join(self.draft["any"]),
+                [HOME],
+            )
         if a == "suggest":
             self.step = "suggest"
             return self.view(
                 "Який шаблон додати? Разом із текстом власниця отримає твоє ім’я або @username та ID.",
                 [HOME],
             )
+        if a == "retry":
+            self.db.execute(
+                "UPDATE deliveries SET attempts=0 WHERE uid=? AND attempts>0",
+                (self.owner,),
+            )
+            return self.view("Повертаю сповіщення до черги.", [HOME])
         if a == "stats":
-            lines = ["Останні перевірки сайтів · UTC"]
+            count, failed = self.db.execute(
+                "SELECT count(*),coalesce(sum(attempts>0),0) FROM deliveries WHERE uid=?",
+                (self.owner,),
+            ).fetchone()
+            lines = [
+                f"Сповіщень у черзі · {count}   З помилкою · {failed}",
+                "Останні перевірки сайтів · UTC",
+            ]
             for name, checked, report, preview in self.db.execute(
-                "SELECT name,checked,report,preview FROM subs WHERE uid=?",
+                "SELECT name,checked,report,preview FROM subs WHERE uid=? ORDER BY id",
                 (self.owner,),
             ):
                 when = (
@@ -360,7 +391,8 @@ class Pilot(menu.Menu):
                     "Остання синхронізація Mac · "
                     + (sub.settings(self.db, "reader") or "очікую")
                 )
-            return self.view("\n\n".join(lines)[:3900], [HOME])
+            rows = [[("Повторити доставку", "retry")]] if failed else []
+            return self.view("\n\n".join(lines)[:3900], *rows, [HOME])
         if a == "settings":
             info = "Обери пошук у /menu, щоб змінити частоту, бюджет або джерела."
             if self.personal:
@@ -465,6 +497,10 @@ class Pilot(menu.Menu):
             self.db.execute(
                 "DELETE FROM deliveries WHERE uid=? AND sub=?", (self.owner, sid)
             )
+            identity = self.current if self.personal else f"guest/{self.owner}/{sid}"
+            for table in ("seen", "initialized"):
+                self.db.execute(f"DELETE FROM {table} WHERE rule=?", (identity,))
+            self.db.execute("DELETE FROM settings WHERE k=?", ("failed/" + str(sid),))
             self.db.execute("DELETE FROM subs WHERE uid=? AND id=?", (self.owner, sid))
             self.db.execute("DELETE FROM history_jobs WHERE sid=?", (sid,))
             return self.home()

@@ -6,12 +6,22 @@ import json
 import os
 import time
 from contextlib import suppress
+from pathlib import Path
 
 from aiohttp import web
 
 import monitor
 import pilot
 import subscriptions as sub
+
+
+def memory_peak():
+    try:
+        return int((Path("/sys/fs/cgroup") / "memory.peak").read_text()) // (
+            1024 * 1024
+        )
+    except (OSError, ValueError):
+        return None
 
 
 def guard(request, name):
@@ -96,6 +106,10 @@ class Service:
                     query = event.get("callback_query", {})
                     mid = query.get("message", {}).get("message_id")
                     self.db.execute(
+                        "DELETE FROM replies WHERE uid=? AND attempts>0",
+                        (reply["chat_id"],),
+                    )
+                    self.db.execute(
                         "INSERT INTO replies(uid,data,mid) VALUES(?,?,?)",
                         (reply["chat_id"], json.dumps(reply), mid),
                     )
@@ -133,6 +147,7 @@ class Service:
                 "counts": counts,
                 "primary": checks,
                 "busy": self.busy,
+                "peak_mib": memory_peak(),
                 "reader": sub.settings(self.db, "reader"),
                 "tick": sub.settings(self.db, "tick"),
                 "paused": bool(sub.settings(self.db, "stop")),
@@ -159,7 +174,7 @@ class Service:
             if table == "deliveries" and sub.settings(self.db, "stop"):
                 continue
             for row in self.db.execute(
-                f"SELECT id,uid,{fields},attempts FROM {table} ORDER BY attempts,id"
+                f"SELECT id,uid,{fields},attempts FROM {table} WHERE attempts<5 ORDER BY attempts,id"
             ):
                 if row[1] not in skip:
                     return (table, *row)

@@ -64,3 +64,47 @@ class Scans(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(s.rules_for(self.db, 1)), 1)
         with self.assertRaises(ValueError):
             s.setup(self.db, 2, [], 5)
+
+    async def test_failed_site_keeps_dated_matches_without_alerting(self):
+        await self.run_at(10000)
+        self.fetch.side_effect = TimeoutError()
+        self.assertFalse(await self.run_at(15000))
+        report, results = self.db.execute("SELECT report,results FROM subs").fetchone()
+        import json
+
+        self.assertIn("недоступно", report)
+        self.assertIn("Збережено", json.loads(results)[0])
+        self.fetch.side_effect = None
+        self.fetch.return_value = [Item("olx/b", "Other item", 1000, self.item.url)]
+        self.assertFalse(await self.run_at(20000))
+        report, results = self.db.execute("SELECT report,results FROM subs").fetchone()
+        self.assertNotIn("недоступно", report)
+        self.assertEqual(results, "[]")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM seen").fetchone()[0], 1)
+
+    async def test_budget_first_and_unknown_kept(self):
+        self.fetch.return_value = [
+            Item("olx/b", "TX16S", None, "https://www.olx.ua/b"),
+            self.item,
+        ]
+        s.save_rule(self.db, 2, dict(self.rule, budget_uah=6000), 1)
+        msg = (await self.run_at(1))[0][1]
+        self.assertLess(msg.index(self.item.url), msg.index("https://www.olx.ua/b"))
+        self.assertIn("уточнення", msg)
+
+    async def test_multiple_slugs_do_not_repeat_drop(self):
+        s.save_rule(self.db, 1, dict(self.rule, olx=["tx16s", "tx-16s"]), 0)
+        await self.run_at(0)
+        self.fetch.return_value = [Item("olx/a", "TX16S", 4000, self.item.url)]
+        notifications = await self.run_at(3600)
+        self.assertEqual(len(notifications), 1)
+        self.assertIn("було 5 000", notifications[0][1])
+
+    async def test_failed_then_recovered(self):
+        self.fetch.side_effect = TimeoutError()
+        for i in range(3):
+            await self.run_at(i * 3600)
+        self.fetch.side_effect = None
+        notes = await self.run_at(10800)
+        self.assertEqual(len(notes), 2)
+        self.assertIn("відновлено", notes[1][1])

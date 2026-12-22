@@ -138,3 +138,28 @@ class PrivateBot(unittest.TestCase):
                 "SELECT payload FROM deliveries WHERE uid=1 ORDER BY id DESC"
             ).fetchone()[0],
         )
+
+    def test_private_retry(self):
+        self.approve()
+        self.db.execute("UPDATE deliveries SET attempts=5")
+        self.assertIn("Повторити доставку", str(self.msg("/stats", 2)))
+        self.tap("retry", 2)
+        self.assertEqual(
+            self.db.execute("SELECT attempts FROM deliveries WHERE uid=2").fetchone()[
+                0
+            ],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT attempts FROM deliveries WHERE uid=1").fetchone()[
+                0
+            ],
+            5,
+        )
+
+    def test_owner_stop_and_resume(self):
+        self.msg("/admin")
+        self.tap("stop")
+        self.assertTrue(sub.settings(self.db, "stop"))
+        self.tap("stop")
+        self.assertFalse(sub.settings(self.db, "stop"))
