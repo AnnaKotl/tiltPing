@@ -55,6 +55,32 @@ class Endpoint(unittest.IsolatedAsyncioTestCase):
             202,
         )
 
+    async def test_schedule_recovery(self):
+        import time
+
+        service = cloud.Service(self.db, 1)
+        service.catch_up()
+        self.assertFalse(service.scan_event.is_set())
+        self.db.execute(
+            "UPDATE subs SET cfg=json_set(cfg,'$.enabled',1), due=?",
+            (int(time.time()) + 600,),
+        )
+        service.catch_up()
+        self.assertFalse(service.scan_event.is_set())
+        self.db.execute("UPDATE subs SET due=0")
+        self.db.execute("INSERT INTO settings VALUES('stop','1')")
+        service.catch_up()
+        self.assertFalse(service.scan_event.is_set())
+        self.db.execute("DELETE FROM settings WHERE k='stop'")
+        service.busy = True
+        service.catch_up()
+        self.assertFalse(service.scan_event.is_set())
+        service.busy = False
+        service.catch_up()
+        self.assertTrue(service.scan_event.is_set())
+        service.scan_event.clear()
+        self.assertIsNone(sub.settings(self.db, "tick"))
+
     async def test_webhook_idempotent(self):
         import asyncio
 

@@ -86,6 +86,18 @@ class Service:
                 self.mail_event.set()
         return web.Response(status=202)
 
+    def catch_up(self):
+        if sub.settings(self.db, "stop"):
+            return
+        if self.db.execute("SELECT 1 FROM subs WHERE preview=1").fetchone():
+            self.scan_event.set()
+            return
+        if self.busy or self.scan_event.is_set():
+            return
+        rows = self.db.execute("SELECT cfg FROM subs WHERE due<=?", (int(time.time()),))
+        if any(json.loads(raw).get("enabled", True) for (raw,) in rows):
+            self.scan_event.set()
+
     async def reader(self, request):
         guard(request, "READER")
         body = await request.json()
@@ -93,6 +105,7 @@ class Service:
             if type(body.get("ack")) is int:
                 self.db.execute("DELETE FROM history_jobs WHERE id=?", (body["ack"],))
             data = snapshot(self.db, self.owner, int(time.time()))
+            self.catch_up()
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
     async def webhook(self, request):
@@ -115,8 +128,7 @@ class Service:
                         (reply["chat_id"], json.dumps(reply), mid),
                     )
                     self.mail_event.set()
-                    if self.db.execute("SELECT 1 FROM subs WHERE preview=1").fetchone():
-                        self.scan_event.set()
+                    self.catch_up()
         except (ValueError, KeyError, TypeError, AttributeError):
             raise web.HTTPBadRequest() from None
         if reply and query.get("id"):
@@ -233,8 +245,7 @@ class Service:
         tasks = [asyncio.create_task(self.scans()), asyncio.create_task(self.deliver())]
         print("Private HTTP service ready", flush=True)
         self.mail_event.set()
-        if self.db.execute("SELECT 1 FROM subs WHERE preview=1").fetchone():
-            self.scan_event.set()
+        self.catch_up()
         yield
         for task in tasks:
             task.cancel()

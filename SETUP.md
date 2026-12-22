@@ -151,7 +151,7 @@ Use one bot, one Railway replica, one persistent volume and one Cloudflare sched
 3. Confirm `GET /health` returns 200 and unauthenticated POST requests to `/tick`, `/reader` and `/bot` return 403. The first boot imports settings and preserves existing website keys and prices. Subsequent changes live in SQLite. Protect the volume and its backups.
 4. From `scheduler/`, run `node test.mjs`, then `wrangler deploy --secrets-file /private/path/clock.json`. Use a private JSON object with only `ORIGIN` (the HTTPS Railway origin) and `CLOCK_SECRET`. Choose a unique Worker name for your installation. The Worker has no public route. It posts to `/tick` at minutes 17 and 47 UTC.
 5. Stop any long poller for this bot. For the local agent use `python3 mac_reader.py menu-off`. Use Telegram [setWebhook](https://core.telegram.org/bots/api#setwebhook) with the HTTPS origin plus `/bot`, `secret_token` matching `WEBHOOK_SECRET`, `max_connections=1` and allowed updates `message` and `callback_query`. Keep pending updates. Confirm the URL with getWebhookInfo and open `/menu`. Register the commands in `pilot.COMMANDS` for private chats and add `/admin` for the owner.
-6. Check `GET /status` with a bearer clock key for counters and the last trigger. A POST to `/tick` with the same key requests one cycle of due rules. HTTP 202 acknowledges the request. Check `/stats` for source outcomes.
+6. Check `GET /status` with a bearer clock key for counters and the last trigger. A POST to `/tick` with the same key requests one cycle of due rules. HTTP 202 acknowledges the request. Check `/stats` for source outcomes. Startup, approved bot interactions and authenticated owner sync also resume overdue checks. These do not update the clock timestamp.
 
 ### Optional owner sync
 

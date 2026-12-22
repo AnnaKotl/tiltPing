@@ -90,13 +90,16 @@ async def render(site, url):
         if os.getenv('SITE_BROWSER') == 'firefox':
             browser = await engine.firefox.launch(env=env, firefox_user_prefs={
                 'dom.ipc.processCount': 1, 'dom.ipc.processCount.webIsolated': 1,
+                'dom.ipc.processPrelaunch.enabled': False, 'webgl.disabled': True,
+                'browser.sessionhistory.max_total_viewers': 0,
                 'browser.cache.memory.capacity': 4096, 'browser.cache.disk.enable': False,
                 'permissions.default.image': 2, 'layers.acceleration.disabled': True,
             })
         else:
             browser = await engine.chromium.launch(chromium_sandbox=True, env=env)
         try:
-            page = await browser.new_page(accept_downloads=False, service_workers="block")
+            page = await browser.new_page(accept_downloads=False, service_workers="block",
+                                          viewport={"width": 1024, "height": 600})
             await page.route("**/*", restrict)
             response = await page.goto(url, wait_until="domcontentloaded", timeout=25000)
             if response and response.status >= 400:
