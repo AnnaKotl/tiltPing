@@ -1,5 +1,14 @@
 import clock from "./clock.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// Node accepts redirect: "error" even when the Workers compatibility date does not.
+const config = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+const date = config.match(/^compatibility_date = "([\d-]+)"$/m)?.[1];
+const flags = JSON.parse(config.match(/^compatibility_flags = (\[.*\])$/m)?.[1] ?? "[]");
+assert.ok(date && (date >= "2026-12-22" || flags.includes("fetch_redirect_error")));
+assert.ok(!flags.includes("no_fetch_redirect_error"));
+
 const env = { ORIGIN: "https://example.up.railway.app", CLOCK_SECRET: "fixture" };
 let requests = 0;
 globalThis.fetch = async (url, init) => {

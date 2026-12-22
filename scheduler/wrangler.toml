@@ -1,6 +1,7 @@
 name = "tiltping-clock"
 main = "clock.mjs"
 compatibility_date = "2026-10-01"
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = false
 preview_urls = false
 
