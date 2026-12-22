@@ -23,3 +23,18 @@ await assert.rejects(clock.scheduled({}, env), /403/);
 await assert.rejects(clock.scheduled({}, {...env, ORIGIN:"https://example.com"}));
 await assert.rejects(clock.scheduled({}, {...env, CLOCK_SECRET:""}));
 assert.equal(requests, 2);
+
+const morning = "0 5,6 * * *";
+assert.deepEqual(JSON.parse(config.match(/^crons = (\[.*\])$/m)[1]), ["17,47 * * * *", morning]);
+for (const [date, utcHour] of [["2026-12-23", 6], ["2026-07-15", 5],
+                               ["2026-03-29", 5], ["2026-10-25", 6]]) {
+  const sent = [];
+  for (const hour of [5, 6]) {
+    globalThis.fetch = async () => {
+      sent.push(hour);
+      return new Response(null, {status: 202});
+    };
+    await clock.scheduled({cron: morning, scheduledTime: Date.parse(date + "T0" + hour + ":00Z")}, env);
+  }
+  assert.deepEqual(sent, [utcHour]);
+}

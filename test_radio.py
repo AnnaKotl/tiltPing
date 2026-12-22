@@ -85,7 +85,8 @@ class RadioTests(unittest.TestCase):
         store = owner_sync.FolderStore(":memory:")
         self.addCleanup(store.db.close)
         active = store.plan(
-            {1: dict(rule(protocol="ELRS"), id=1, enabled=True, interval=60)}, 1080
+            {1: dict(rule(protocol="ELRS"), id=1, enabled=True, interval=60)},
+            12 * 3600 + 1080,
         )
         for i, title in enumerate(("TX12", "TX12 ELRS", "TX12 4 в 1"), 1):
             store.telegram(active, "test1", i, 1, title + " 6500 грн")

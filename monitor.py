@@ -8,7 +8,9 @@ import secrets
 import sqlite3
 import time
 import unicodedata
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 from sites import Item, hryvnia, pages, scan
@@ -17,6 +19,14 @@ ROOT = Path(__file__).resolve().parent
 STATE = ROOT / 'state'
 INTERVAL = {'olx': 180, 'prom': 600, 'shafa': 900}
 REPEAT = 'Схожий повтор'
+KYIV = ZoneInfo("Europe/Kyiv")
+
+
+def digest_due(timestamp):
+    local = datetime.fromtimestamp(timestamp, KYIV)
+    if 1 <= local.hour < 8:
+        return int(local.replace(hour=8, minute=0, second=0, microsecond=0).timestamp())
+    return 0
 
 
 def photo_price(rule, group, text):
@@ -258,6 +268,14 @@ def alert(rule, item, drop=False, *, stale=False, repeated=False):
     return '\n'.join(x for x in [heading, reason, ' · '.join(meta), item.url] if x)
 
 
+def public_card(text):
+    if not isinstance(text, str) or not 0 < len(text) <= 1000:
+        return False
+    body, _, url = text.rpartition('\n')
+    return (body.removeprefix(REPEAT + '\n').startswith((PIN + ' ', MAYBE + ' '))
+            and '://' not in body and re.fullmatch(r'https://t\.me/[a-z][a-z0-9_]{3,31}/[1-9]\d{0,18}', url) is not None)
+
+
 def listing_entities(text):
     """Style only generated listing lines. Telegram offsets count UTF-16 units."""
     def size(value):
@@ -313,7 +331,7 @@ class Store:
                 self.db.execute('INSERT OR REPLACE INTO seen VALUES (?,?,?)', (name, item.key, price))
             self.db.execute('INSERT OR IGNORE INTO initialized VALUES (?,?)', (name, url))
 
-    def telegram(self, rules, group, msg_id, sender, text, photo=False):
+    def telegram(self, rules, group, msg_id, sender, text, photo=False, *, posted_at=None):
         if not text or not re.fullmatch('[a-z][a-z0-9_]{3,31}', group) or msg_id <= 0:
             return
         now = int(time.time())

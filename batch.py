@@ -4,6 +4,7 @@ import asyncio
 import time
 from contextlib import contextmanager
 
+import monitor
 from telethon.errors import FloodWaitError
 from telethon.tl.types import MessageMediaPhoto
 
@@ -56,7 +57,8 @@ async def catch_up(reader, store, rules, dialog, name, stop):
             return
         if not msg.out:
             store.telegram(rules, name, msg.id, msg.sender_id, msg.raw_text,
-                           isinstance(msg.media, MessageMediaPhoto))
+                           isinstance(msg.media, MessageMediaPhoto),
+                           posted_at=msg.date.timestamp() if getattr(msg, 'date', None) else None)
         with store.db:
             store.db.execute('UPDATE cursors SET last_id=max(last_id,?) WHERE chat=?', (msg.id, chat))
 
@@ -105,9 +107,11 @@ async def groups_once(reader, store, rules, groups, stop):
         await reader.disconnect()
 
 
-async def flush(store, stop, send, limit=30):
+async def flush(store, stop, send, limit=30, *, quiet_hours=False, after=0):
     for _ in range(limit):
-        row = store.db.execute('SELECT id,text FROM queue ORDER BY id LIMIT 1').fetchone()
+        if quiet_hours and monitor.digest_due(time.time()):
+            return True
+        row = store.db.execute('SELECT id,text FROM queue WHERE id>? ORDER BY id LIMIT 1', (after,)).fetchone()
         if not row or stop.exists():
             return True
         try:

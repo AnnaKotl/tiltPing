@@ -149,13 +149,19 @@ Use one bot, one Railway replica, one persistent volume and one Cloudflare sched
 
 2. Deploy the Dockerfile with a volume at `/app/state`. Disable Railway cron, enable serverless sleep and select on-failure restarts with three retries. Use the generated HTTPS domain on the configured port. Verify the live settings after upload. Without `WEBHOOK_SECRET` the image runs the standalone one-shot job.
 3. Confirm `GET /health` returns 200 and unauthenticated POST requests to `/tick`, `/reader` and `/bot` return 403. The first boot imports settings and preserves existing website keys and prices. Subsequent changes live in SQLite. Protect the volume and its backups.
-4. From `scheduler/`, run `node test.mjs`, then `wrangler deploy --secrets-file /private/path/clock.json`. Use a private JSON object with only `ORIGIN` (the HTTPS Railway origin) and `CLOCK_SECRET`. Choose a unique Worker name for your installation. The Worker has no public route. It posts to `/tick` at minutes 17 and 47 UTC.
+4. From `scheduler/`, run `node test.mjs`, then `wrangler deploy --secrets-file /private/path/clock.json`. Use a private JSON object with only `ORIGIN` (the HTTPS Railway origin) and `CLOCK_SECRET`. Choose a unique Worker name for your installation. The Worker has no public route. It posts to `/tick` at minutes 17 and 47 UTC and once at 08:00 Kyiv time. Both UTC morning slots are configured. The Worker selects the current offset using `Europe/Kyiv`.
 5. Stop any long poller for this bot. For the local agent use `python3 mac_reader.py menu-off`. Use Telegram [setWebhook](https://core.telegram.org/bots/api#setwebhook) with the HTTPS origin plus `/bot`, `secret_token` matching `WEBHOOK_SECRET`, `max_connections=1` and allowed updates `message` and `callback_query`. Keep pending updates. Confirm the URL with getWebhookInfo and open `/menu`. Register the commands in `pilot.COMMANDS` for private chats and add `/admin` for the owner.
 6. Check `GET /status` with a bearer clock key for counters and the last trigger. A POST to `/tick` with the same key requests one cycle of due rules. HTTP 202 acknowledges the request. Check `/stats` for source outcomes. Startup, approved bot interactions and authenticated owner sync also resume overdue checks. These do not update the clock timestamp.
+
+### Quiet hours
+
+The hosted bot keeps the configured scan intervals. From 01:00 until 08:00 Kyiv time it queues automatic listing alerts, price drops and scan notices in SQLite. Manual requests still work. Scheduled delivery groups pending updates by recipient and morning. No updates means no message. Long digests split between cards. A missed trigger is recovered at the next wake. Use a system timezone database that includes `Europe/Kyiv` (installed in Docker).
 
 ### Optional owner sync
 
 Connect the [local folder reader](#hourly-folder-reader-on-macos) first. Run `python3 mac_reader.py prepare` after code updates. Unload the reader using the command above. In its runtime directory, create `state/sync.json` with mode 600 and only `ORIGIN` and `READER_SECRET`. Move the previous reader plist to a private backup, then run `python3 mac_reader.py resume` to install the new schedule.
+
+Update the server before the reader. At night the synced reader uploads generated cards for matched public posts to the owner's digest over the authenticated reader endpoint. Only the rule ID, morning timestamp and formatted card with its public link are sent. The local outbox retries unacknowledged cards. Raw posts, the source list, history and the Telegram session remain local. If the Mac sleeps or a scan finishes late, late matches are grouped after sync.
 
 The reader pulls owner settings at minutes 18 and 48. It opens Telegram only when needed. Slower rules hold matches locally until their delivery slot. If the service cannot confirm the active rules, the reader skips that run. History requests expire after a day. One pending request is supported at a time. Local previews return up to 25 matches. Only the owner receives them.
 

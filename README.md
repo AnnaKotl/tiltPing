@@ -24,6 +24,8 @@ The budget highlights matches. Higher and unknown prices stay visible. A search 
 | [Personal reader](SETUP.md#hourly-folder-reader-on-macos) | Selected public Telegram groups and channels | Owner only, while the Mac is awake |
 | [Standalone](SETUP.md#scheduled-scans) | Configured pages and optional Telegram sources | Continuous or scheduled |
 
+**Quiet hours.** From 01:00 to 08:00 Kyiv time, the hosted bot collects automatic alerts and keeps commands available. At 08:00 it sends a private digest with links if there are updates. Long digests continue in silent messages. Public Telegram matches synced after the cutoff arrive separately.
+
 The hosted website service operates independently of the owner's computer. Guests can view recommended public markets under `/settings`. Only the owner can query their local Telegram folder.
 
 ## Try it without a Telegram account

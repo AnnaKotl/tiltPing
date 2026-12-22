@@ -84,6 +84,10 @@ def setup(db, owner, rules, now):
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, value TEXT);
     """)
     with db:
+        # NULL is interactive, zero is immediate, positive values are local morning deadlines.
+        if "morning" not in {c[1] for c in db.execute("PRAGMA table_info(deliveries)")}:
+            db.execute("ALTER TABLE deliveries ADD COLUMN morning INTEGER")
+            db.execute("UPDATE deliveries SET morning=0 WHERE sub IS NOT NULL")
         existing = db.execute("SELECT uid FROM members WHERE role='owner'").fetchone()
         if existing and existing[0] != owner:
             raise ValueError("Owner mismatch")
@@ -232,7 +236,8 @@ def record(db, owner, row, pages_done, now):
 
     def queue(text):
         db.execute(
-            "INSERT INTO deliveries(uid,sub,payload) VALUES(?,?,?)", (uid, sid, text)
+            "INSERT INTO deliveries(uid,sub,payload,morning) VALUES(?,?,?,?)",
+            (uid, sid, text, None if preview else monitor.digest_due(now)),
         )
 
     for site, label in SITES.items():

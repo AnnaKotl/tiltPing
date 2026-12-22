@@ -160,7 +160,7 @@ async def once(store, rules, folder, stop):
         await client.disconnect()
     if hasattr(store, 'release') and not stop.exists():
         store.release(ok)
-    sent = await batch.flush(store, stop, monitor.send)
+    sent = await batch.flush(store, stop, monitor.send, quiet_hours=hasattr(store, "upload"))
     print('Scan complete.' if sent and ok else 'Scan incomplete.', flush=True)
     return int(not (sent and ok))
 
