@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
@@ -29,6 +30,30 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(len(rules), 1)
         self.assertFalse(groups)
         self.assertEqual({site for site, url in jobs}, {'olx', 'prom', 'shafa'})
+
+    def test_example_searches_can_run_together(self):
+        cfg = json.loads((app.ROOT / 'watch.example.json').read_text())
+        for rule in cfg['searches']:
+            rule['enabled'] = True
+        path = self.path.parent / 'example.json'
+        path.write_text(json.dumps(cfg))
+        rules, _, jobs = app.read_config(path)
+        samples = {
+            'ELRS module': ('Express LRS модуль', 'ELRS receiver'),
+            '18650 cells': ('Акумулятори 18 650', '18650 holder'),
+            'Tiny whoop': ('Meteor-75', 'Meteor 85'),
+        }
+        for name, (yes, no) in samples.items():
+            rule = next(r for r in rules if r['name'] == name)
+            self.assertTrue(app.matches(rule, yes))
+            self.assertFalse(app.matches(rule, no))
+            self.assertTrue(any(rule in selected for selected in jobs.values()))
+
+        self.store.telegram(rules, 'testgroup', 1, 7, 'ELRS модуль підходить до TX16S')
+        alerts = self.alerts()
+        self.assertEqual(len(alerts), 2)
+        self.assertTrue(any('можливий зовнішній модуль' in a and 'TX16S' in a for a in alerts))
+        self.assertTrue(any('ELRS module' in a for a in alerts))
 
     def test_flags_require_all_terms(self):
         single = replace(self.one, title='TX16S refurbished')

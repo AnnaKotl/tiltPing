@@ -45,10 +45,16 @@ def matches(rule, text):
 
 
 def read_config(path=None):
-    path = path or ROOT / 'watch.json'
-    if not path.is_file():
-        raise SystemExit('Create watch.json from watch.example.json before running tiltPing.')
-    cfg = json.loads(path.read_text(encoding='utf-8'))
+    if path is None and os.getenv('WATCH_JSON'):
+        try:
+            cfg = json.loads(os.environ['WATCH_JSON'])
+        except json.JSONDecodeError:
+            raise SystemExit('Invalid WATCH_JSON') from None
+    else:
+        path = path or ROOT / 'watch.json'
+        if not path.is_file():
+            raise SystemExit('Create watch.json from watch.example.json before running tiltPing.')
+        cfg = json.loads(path.read_text(encoding='utf-8'))
     rules = [x for x in cfg['searches'] if x.get('enabled', True)]
     groups = {g.lstrip('@').lower() for g in cfg['groups']}
     if not all(re.fullmatch('[a-z][a-z0-9_]{3,31}', g) for g in groups):
@@ -223,11 +229,11 @@ async def watch(store, site, url, rules):
         await asyncio.sleep(min(3600, INTERVAL[site] * 2**min(4, failures)))
 
 
-def client():
+def client(live=True):
     from telethon import TelegramClient
     reader = TelegramClient(str(STATE / 'reader'), int(os.environ['API_ID']), os.environ['API_HASH'],
                             device_model='tiltPing reader',
-                            receive_updates=True, sequential_updates=True)
+                            receive_updates=live, sequential_updates=True)
     reader.session.save_entities = False
     return reader
 
@@ -278,7 +284,7 @@ async def run_until_stopped(tasks, stop):
 async def main():
     parser = argparse.ArgumentParser()
     actions = parser.add_mutually_exclusive_group()
-    for action in ['probe', 'login', 'test', 'pair', 'stop', 'resume']:
+    for action in ['once', 'probe', 'login', 'test', 'pair', 'stop', 'resume']:
         actions.add_argument('--' + action, action='store_true')
     args = parser.parse_args()
     stop = STATE / 'STOP'
@@ -341,6 +347,19 @@ async def main():
         return
     if os.getenv('READ_GROUPS') == '1' and not groups:
         raise SystemExit('Add public group usernames to watch.json or set READ_GROUPS=0.')
+    if args.once:
+        import batch
+        selected = jobs if os.getenv('READ_SITES', '1') == '1' else {}
+        reader = (lambda: client(live=False)) if os.getenv('READ_GROUPS') == '1' else None
+        if not selected and not reader:
+            raise SystemExit('Enable at least one source')
+        with batch.exclusive(STATE):
+            store = Store(STATE / 'watch.sqlite')
+            try:
+                return await batch.run(store, rules, groups, selected, stop,
+                                       scan=scan, send=send, client=reader)
+            finally:
+                store.db.close()
     store = Store(STATE / 'watch.sqlite')
     tasks = [deliver(store)]
     if os.getenv('READ_GROUPS') == '1':

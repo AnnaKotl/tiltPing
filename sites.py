@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -71,30 +72,40 @@ def fetch(url):
                                     '10000000', '--proto', '=https', url]).decode()
 
 
-async def shafa(url):
+async def render(site, url):
     from playwright.async_api import async_playwright
 
     async def restrict(route):
         req = route.request
         u = urlsplit(req.url)
-        allowed = u.scheme == 'https' and u.netloc in ('shafa.ua', 'shafa.c.prom.st')
+        hosts = ('shafa.ua', 'shafa.c.prom.st') if site == 'shafa' else ('www.olx.ua',)
+        allowed = u.scheme == 'https' and u.netloc in hosts
         if allowed and (req.url == url or req.resource_type in ('script', 'fetch', 'xhr', 'stylesheet')):
             await route.continue_()
         else:
             await route.abort()
 
     async with async_playwright() as engine:
-        browser = await engine.chromium.launch(chromium_sandbox=True)
+        env = {key: os.environ[key] for key in ('HOME', 'PATH', 'LANG', 'TMPDIR') if key in os.environ}
+        if os.getenv('SITE_BROWSER') == 'firefox':
+            browser = await engine.firefox.launch(env=env)
+        else:
+            browser = await engine.chromium.launch(chromium_sandbox=True, env=env)
         try:
             page = await browser.new_page(accept_downloads=False, service_workers="block")
             await page.route("**/*", restrict)
-            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-            await page.wait_for_selector(SITES['shafa'][1] + ' a[href]', timeout=15000)
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            if response and response.status >= 400:
+                raise ValueError(f'{site} HTTP {response.status}')
+            await page.wait_for_selector(SITES[site][1] + ' a[href]', state='attached', timeout=15000)
             return await page.content()
         finally:
             await browser.close()
 
 
 async def scan(site, url):
-    html = await shafa(url) if site == 'shafa' else await asyncio.to_thread(fetch, url)
+    if site == 'shafa' or (site == 'olx' and os.getenv('SITE_BROWSER') == 'firefox'):
+        html = await render(site, url)
+    else:
+        html = await asyncio.to_thread(fetch, url)
     return await asyncio.to_thread(parse, site, html)

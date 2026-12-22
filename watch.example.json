@@ -7,6 +7,9 @@
       "require": [],
       "exclude": [],
       "budget_uah": 10000,
+      "flags": [
+        {"all": ["модул", "підходить"], "label": "можливий зовнішній модуль"}
+      ],
       "olx": ["tx16s", "tx-16s"],
       "prom": ["Radiomaster-tx16s"],
       "shafa": ["radiomaster"]
@@ -14,9 +17,25 @@
     {
       "name": "ELRS module",
       "enabled": false,
-      "any": ["ELRS", "ExpressLRS"],
-      "require": ["module", "модул"],
+      "any": ["ELRS", "ExpressLRS", "ЕЛРС"],
+      "require": ["module", "модул", "Ranger", "Nomad"],
+      "budget_uah": 2500,
       "olx": ["elrs"]
+    },
+    {
+      "name": "18650 cells",
+      "enabled": false,
+      "any": ["18650"],
+      "require": ["акум", "аккум", "battery", "cell", "батка", "банки"],
+      "budget_uah": 900,
+      "olx": ["18650"]
+    },
+    {
+      "name": "Tiny whoop",
+      "enabled": false,
+      "any": ["whoop", "вуп", "Air65", "Air75", "Meteor65", "Meteor75", "Mobula6", "Mobula7"],
+      "budget_uah": 5000,
+      "olx": ["tinywhoop", "air65", "air75", "meteor65", "meteor75", "mobula6", "mobula7"]
     }
   ]
 }
