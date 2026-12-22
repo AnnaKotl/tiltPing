@@ -158,6 +158,8 @@ async def once(store, rules, folder, stop):
         batch.status(store, 'reader', False, 'Telegram')
     finally:
         await client.disconnect()
+    if hasattr(store, 'release') and not stop.exists():
+        store.release(ok)
     sent = await batch.flush(store, stop, monitor.send)
     print('Scan complete.' if sent and ok else 'Scan incomplete.', flush=True)
     return int(not (sent and ok))
@@ -180,6 +182,9 @@ async def main():
             r'\d+:[\w-]{20,}', env.get('BOT_TOKEN', '')):
         raise SystemExit('Pair the bot with your private chat first.')
     os.environ.update(BOT_TOKEN=env['BOT_TOKEN'], CHAT_ID=env['CHAT_ID'], CHANNEL_ID='')
+    if not options.setup and (state / 'sync.json').exists():
+        import owner_sync
+        return await owner_sync.run(config, stop, once)
     rules = searches.active(monitor.ROOT, state)
     with batch.exclusive(state):
         if options.setup:

@@ -24,9 +24,12 @@ def write(path, data):
     tmp.replace(path)
 
 
-def job():
+def job(synced=None):
+    if synced is None:
+        synced = (STATE / 'sync.json').exists()
+    schedule = [{'Minute': 18}, {'Minute': 48}] if synced else {'Minute': 17}
     return dict(Label=LABEL, ProgramArguments=[str(PYTHON), '-B', str(APP / 'folder_reader.py')],
-                WorkingDirectory=str(APP), RunAtLoad=True, StartCalendarInterval={'Minute': 17},
+                WorkingDirectory=str(APP), RunAtLoad=True, StartCalendarInterval=schedule,
                 StandardOutPath=str(STATE / 'reader.log'), StandardErrorPath=str(STATE / 'reader.log'),
                 ProcessType='Background', Umask=0o077)
 
@@ -48,7 +51,7 @@ def prepare():
     deps = [line for line in (ROOT / 'requirements.txt').read_text().splitlines()
             if line.startswith(('beautifulsoup4==', 'Telethon=='))]
     subprocess.run([str(PYTHON), '-m', 'pip', 'install', '--disable-pip-version-check', *deps], check=True)
-    for file in ('monitor.py', 'sites.py', 'batch.py', 'searches.py', 'history.py', 'menu.py', 'folder_reader.py'):
+    for file in ('monitor.py', 'sites.py', 'batch.py', 'searches.py', 'history.py', 'menu.py', 'owner_sync.py', 'folder_reader.py'):
         write(APP / file, (ROOT / file).read_bytes())
     env = [line for line in (ROOT / '.env').read_text().splitlines()
            if line.startswith(('BOT_TOKEN=', 'CHAT_ID='))]
@@ -78,6 +81,8 @@ def menu_service(enable):
     plist = PLIST.with_name(cfg['Label'] + '.plist')
     if plist.exists() and plistlib.loads(plist.read_bytes()) != cfg:
         raise SystemExit('Unexpected existing menu agent.')
+    if enable and (STATE / 'sync.json').exists():
+        raise SystemExit('Disable the hosted webhook and reader sync before starting long polling.')
     if enable and not all(p.is_file() for p in (APP / 'menu.py', STATE / 'folder.json', APP / '.env')):
         raise SystemExit('Prepare and connect a folder first.')
     running = loaded(cfg['Label'])
@@ -133,7 +138,7 @@ def main():
     else:
         write(PLIST, plistlib.dumps(job()))
         subprocess.run(['launchctl', 'bootstrap', DOMAIN, str(PLIST)], check=True)
-    print('Reader scheduled at minute 17 every hour. Check state/reader.log for scan results.')
+    print('Reader schedule:', job()['StartCalendarInterval'], 'Check state/reader.log.')
 
 
 if __name__ == '__main__':
