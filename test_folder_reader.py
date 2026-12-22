@@ -1,3 +1,4 @@
+import json
 import os
 import plistlib
 import tempfile
@@ -91,6 +92,9 @@ class FolderTests(unittest.IsolatedAsyncioTestCase):
         (alert,) = self.store.db.execute('SELECT text FROM queue').fetchall()
         self.assertIn('https://t.me/sample2/51', alert[0])
         self.assertNotIn('example.org', alert[0])
+        report = json.loads((self.stop.parent / 'last-scan.json').read_text())
+        self.assertEqual((report['ok'], report['total'], report['added']), (2, 2, 1))
+        self.assertNotIn('sample', str(report))
 
     async def test_pause(self):
         self.stop.touch()

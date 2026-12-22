@@ -39,6 +39,8 @@ The probe requests the configured public pages, prints counts and sample links, 
 
 On macOS, the [hourly folder reader](SETUP.md#hourly-folder-reader-on-macos) can follow a Telegram folder while a separate host scans websites. Add or remove public chats in Telegram to change the next scan.
 
+The optional [private Telegram menu](SETUP.md#private-telegram-menu) lets the paired owner create searches, set a budget, pause individual rules and preview 24 hours, 7 days or 14 days of folder history. It runs on the Mac and does not change website jobs.
+
 To share a search, [copy a single rule](SETUP.md#share-a-search) into a separate installation. Keep `.env`, `watch.json` and `state/` private. The optional Telegram reader creates a full user session. Website monitoring only needs the bot.
 
 ## Limits

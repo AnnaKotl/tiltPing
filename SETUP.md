@@ -59,6 +59,24 @@ Enter your API ID and hash at the prompts or set `API_ID` and `API_HASH` in the 
 - Use `python3 mac_reader.py pause` or `python3 mac_reader.py resume`. Pausing skips reads and delivery. In-flight requests may finish. To revoke access, terminate **tiltPing reader** in Telegram under **Settings → Devices**.
 - To disable automatic startup, run `launchctl bootout "gui/$(id -u)/app.tiltping.reader"` and move `~/Library/LaunchAgents/app.tiltping.reader.plist` out of LaunchAgents.
 
+## Private Telegram menu
+
+This optional macOS agent accepts commands only from the paired owner in the paired private bot chat. Use a dedicated bot with no webhook or other polling client. Complete folder setup first. Run these commands from the checkout after an update.
+
+```sh
+python3 mac_reader.py prepare
+python3 mac_reader.py menu-on
+```
+
+Send `/start` or `/menu` to list searches. Use `/new` to create one, `/stats` for scan counts and `/settings` for the schedule. The `/help` guide preserves an unfinished draft. The interface is in Ukrainian. The menu uses long polling while the Mac is awake. Hourly monitoring runs separately. Railway and website rules are independent.
+
+- Select a template or create a search. Enter a name, comma-separated alternatives, optional additional terms and a separate UAH budget. One alternative and one additional term must match if both lists are present. The budget highlights matches. Price-only photos keep their original range.
+- New and imported searches start paused. Preview a paused rule or enable it for future folder scans. Changes apply on the next hourly run. A running scan and pending alerts can still finish. The shared folder cursor advances even when a rule is paused.
+- Select a rule and run a one-time preview for 24 hours, 7 days or 14 days. Only accessible Telegram history is checked. Results use local timestamps and a temporary queue. Browse five matches per page. The last preview is held in memory until replaced or restarted. Source failures are marked. A preview stops after 25 minutes or before the next scheduled scan. Telegram rate limits may delay further reads.
+- Copy a rule as JSON text. Review the name, terms and budget before sharing it. The importer accepts only `name`, `any`, `require` and `budget_uah`. Source lists, access details, exclusions and labels stay local. Import creates a separate rule with a unique name. No files or links are required.
+- The menu stores local overrides in `state/searches.json` under the Mac runtime directory. Back up this private file before resetting settings. An override for a field takes precedence over the installed rule of the same name. New rules never modify the project watchlist. Run `menu-on` again to restart after upgrades.
+- Run `python3 mac_reader.py menu-off` to unload only the menu. Run `python3 mac_reader.py pause` to pause both local processes. Use `resume` to clear the pause. The website job has its own controls.
+
 ## Optional Telegram reader
 
 Bot delivery and group reading use separate credentials. For websites alone, leave `READ_GROUPS=0`.

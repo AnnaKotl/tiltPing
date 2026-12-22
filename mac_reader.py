@@ -48,7 +48,7 @@ def prepare():
     deps = [line for line in (ROOT / 'requirements.txt').read_text().splitlines()
             if line.startswith(('beautifulsoup4==', 'Telethon=='))]
     subprocess.run([str(PYTHON), '-m', 'pip', 'install', '--disable-pip-version-check', *deps], check=True)
-    for file in ('monitor.py', 'sites.py', 'batch.py', 'folder_reader.py'):
+    for file in ('monitor.py', 'sites.py', 'batch.py', 'searches.py', 'history.py', 'menu.py', 'folder_reader.py'):
         write(APP / file, (ROOT / file).read_bytes())
     env = [line for line in (ROOT / '.env').read_text().splitlines()
            if line.startswith(('BOT_TOKEN=', 'CHAT_ID='))]
@@ -59,16 +59,48 @@ def prepare():
     print('Local reader prepared. Website settings unchanged.', flush=True)
 
 
-def loaded():
-    return subprocess.run(['launchctl', 'print', DOMAIN + '/' + LABEL],
+def loaded(label=LABEL):
+    return subprocess.run(['launchctl', 'print', DOMAIN + '/' + label],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def menu_job():
+    label = 'app.tiltping.menu'
+    log = str(STATE / 'menu.log')
+    return dict(Label=label, ProgramArguments=[str(PYTHON), '-B', str(APP / 'menu.py')],
+                WorkingDirectory=str(APP), RunAtLoad=True, KeepAlive=True, ThrottleInterval=30,
+                StandardOutPath=log, StandardErrorPath=log, ProcessType='Background', Umask=0o077)
+
+
+def menu_service(enable):
+    cfg = menu_job()
+    target = DOMAIN + '/' + cfg['Label']
+    plist = PLIST.with_name(cfg['Label'] + '.plist')
+    if plist.exists() and plistlib.loads(plist.read_bytes()) != cfg:
+        raise SystemExit('Unexpected existing menu agent.')
+    if enable and not all(p.is_file() for p in (APP / 'menu.py', STATE / 'folder.json', APP / '.env')):
+        raise SystemExit('Prepare and connect a folder first.')
+    running = loaded(cfg['Label'])
+    if enable:
+        write(plist, plistlib.dumps(cfg))
+        if running:
+            subprocess.run(['launchctl', 'kickstart', '-k', target], check=True)
+        else:
+            subprocess.run(['launchctl', 'bootstrap', DOMAIN, str(plist)], check=True)
+    else:
+        if running:
+            subprocess.run(['launchctl', 'bootout', target], check=True)
+        plist.unlink(missing_ok=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['prepare', 'connect', 'pause', 'resume', 'status'])
+    parser.add_argument('action', choices=['prepare', 'connect', 'pause', 'resume', 'status', 'menu-on', 'menu-off'])
     parser.add_argument('folder', nargs='?')
     args = parser.parse_args()
+    if args.action in ('menu-on', 'menu-off'):
+        menu_service(args.action == 'menu-on')
+        return
     if args.action == 'prepare':
         prepare()
         return
@@ -79,7 +111,7 @@ def main():
         return
     if args.action == 'status':
         print('Authorized config:', (STATE / 'folder.json').is_file(), 'Loaded:', loaded(),
-              'Paused:', stop.exists())
+              'Paused:', stop.exists(), 'Menu:', loaded(menu_job()['Label']))
         return
     if args.action == 'connect':
         if not args.folder:

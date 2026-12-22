@@ -16,6 +16,7 @@ from telethon.errors import FloodWaitError
 
 import batch
 import monitor
+import searches
 
 
 class FolderUnavailable(Exception):
@@ -63,7 +64,8 @@ async def scan_folder(reader, store, rules, folder, stop):
     print('Public sources:', len(dialogs), flush=True)
     if not dialogs:
         raise FolderUnavailable('No eligible public groups or channels.')
-    ok = True
+    failed = 0
+    initial = store.db.execute('SELECT COUNT(*) FROM queue').fetchone()[0]
     for name, dialog in dialogs.items():
         if stop.exists():
             return False
@@ -75,8 +77,12 @@ async def scan_folder(reader, store, rules, folder, stop):
         except Exception as exc:
             print('Source unavailable:', type(exc).__name__)
             batch.status(store, 'tg/' + name, False, '@' + name)
-            ok = False
-    return ok
+            failed += 1
+    if not stop.exists():
+        queued = store.db.execute('SELECT COUNT(*) FROM queue').fetchone()[0]
+        searches.save(stop.parent / 'last-scan.json', dict(time=int(time.time()), total=len(dialogs),
+                                                          ok=len(dialogs)-failed, added=queued-initial))
+    return failed == 0
 
 
 def hidden(label, pattern):
@@ -174,12 +180,15 @@ async def main():
             r'\d+:[\w-]{20,}', env.get('BOT_TOKEN', '')):
         raise SystemExit('Pair the bot with your private chat first.')
     os.environ.update(BOT_TOKEN=env['BOT_TOKEN'], CHAT_ID=env['CHAT_ID'], CHANNEL_ID='')
-    rules, _, _ = monitor.read_config(monitor.ROOT / 'watch.json')
+    rules = searches.active(monitor.ROOT, state)
     with batch.exclusive(state):
         if options.setup:
             return await setup(options.setup, config)
         if not config.exists():
             raise SystemExit('Run folder setup first.')
+        if (state / 'history-wait.json').exists() and json.loads((state / 'history-wait.json').read_text()) > time.time():
+            print('Telegram cooldown active.')
+            return 1
         store = monitor.Store(state / 'watch.sqlite')
         try:
             batch.setup(store)

@@ -26,7 +26,7 @@ def photo_price(rule, group, text):
     m = re.fullmatch(r'(?i)(?:(?:ціна|цена)\s*[:–-]?\s*)?(\d{1,3} ?\d{3})\s*(?:грн\.?|₴|uah)?', caption)
     if m:
         price = int(m[1].replace(' ', ''))
-        if rule.get('photo_min_uah', 1) <= price <= rule['budget_uah']:
+        if rule.get('photo_min_uah', 1) <= price <= (rule.get('photo_max_uah') or rule.get('budget_uah') or 0):
             return price
     return None
 
