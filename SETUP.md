@@ -155,6 +155,14 @@ Use one bot, one Railway replica, one persistent volume and one Cloudflare sched
 5. Stop any long poller for this bot. For the local agent use `python3 mac_reader.py menu-off`. Use Telegram [setWebhook](https://core.telegram.org/bots/api#setwebhook) with the HTTPS origin plus `/bot`, `secret_token` matching `WEBHOOK_SECRET`, `max_connections=1` and allowed updates `message` and `callback_query`. Keep pending updates. Confirm the URL with getWebhookInfo and open `/menu`. Register the commands in `pilot.COMMANDS` for private chats and add `/admin` for the owner.
 6. Check `GET /status` with a bearer clock key for counters and the last trigger. A POST to `/tick` with the same key requests one cycle of due rules. HTTP 202 acknowledges the request. Check `/stats` for source outcomes. Startup, approved bot interactions and authenticated owner sync also resume overdue checks. These do not update the clock timestamp.
 
+### Deploy from GitHub Actions
+
+Provision the existing `listings` service in `production` first. Keep Railway's direct GitHub deploy trigger off. In GitHub, restrict the `production` environment to the `main` branch. Add a [Railway project token](https://docs.railway.com/cli/deploying) for this environment as the environment secret `RAILWAY_TOKEN`. Never copy bot credentials, database files or Telegram sessions into Actions.
+
+The [Railway workflow](.github/workflows/railway.yml) runs on pushes to `main` that touch the service or deployment files. Documentation, test-only edits, Mac-only changes, scheduler-only changes and tags skip it. Use **Actions → Railway → Run workflow** on `main` for a deliberate redeploy. Both paths run the Python suite, scheduler tests and shell checks before uploading the tested revision. Keep the workflow paths, `.railwayignore`, `.dockerignore` and Dockerfile in sync.
+
+A green deployment confirms the new Railway deployment reached success or sleep. Verify the next scheduled scan separately. The Worker and Mac reader have separate release steps. If deployment times out, check the deployment message against the commit SHA before retrying.
+
 ### Quiet hours
 
 The hosted bot keeps the configured scan intervals. From 01:00 until 08:00 Kyiv time it queues automatic listing alerts, price drops and scan notices in SQLite. Manual requests still work. Scheduled delivery groups pending updates by recipient and morning. No updates means no message. Long digests split between cards. A missed trigger is recovered at the next wake. Use a system timezone database that includes `Europe/Kyiv` (installed in Docker).

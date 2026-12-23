@@ -43,7 +43,7 @@ In-flight work may finish. Pausing can miss posts while shared cursors advance. 
 
 ## Stop the hosted service completely
 
-Use this only for an intentional outage affecting everyone. Preserve the deployment source, configuration, private secrets and a verified backup of the database. Use a consistent SQLite backup including committed WAL data. Keep the volume at `/app/state`.
+Use this only for an intentional outage affecting everyone. Disable **Actions → Railway** first and wait for any active deployment to finish. Re-enable the workflow only after recovery. Preserve the deployment source, configuration, private secrets and a verified backup of the database. Use a consistent SQLite backup including committed WAL data. Keep the volume at `/app/state`.
 
 1. Pause all checks and wait for in-flight scans to finish. Pause the Mac reader. To prevent launches after login, unload its [LaunchAgent](SETUP.md#hourly-folder-reader-on-macos) and move its plist outside LaunchAgents.
 2. Record both [Cron Triggers](scheduler/wrangler.toml). Remove both from the Worker settings or deploy an explicit empty `crons = []` list. Omitting the property can leave triggers active. Allow [up to 15 minutes](https://developers.cloudflare.com/workers/configuration/cron-triggers/) for propagation. A later deploy can re-enable them.
