@@ -1,6 +1,6 @@
 # Setup and operations
 
-For the shared bot, see [Hosted beta](#hosted-beta). Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
+For an existing shared bot, start with [daily operations](OPERATIONS.md). See [Hosted beta](#hosted-beta) for provisioning. Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
 
 ## Pair a Telegram bot
 
@@ -124,6 +124,8 @@ Use `systemctl --user restart watch.service` after config changes and `systemctl
 
 ## Stop and recover
 
+The commands below apply to standalone installations. For a shared bot use [hosted pause and recovery](OPERATIONS.md#pause-and-resume).
+
 - Run `python monitor.py --stop` on each host to set a persistent stop flag. In-flight requests may finish. Run `python monitor.py --resume` to clear the flag, then explicitly start the process or service again.
 - Keep `state/watch.sqlite` across restarts. It holds the baseline and outgoing queue. In continuous mode failed deliveries retry after 60 seconds. Three consecutive page failures trigger an alert and polling backs off to at most one hour. Scheduled jobs retry on the next run.
 - If a session leaks, terminate the **tiltPing reader** session under Telegram **Settings → Devices** from a trusted device. Revoke exposed bot tokens through BotFather. Stopping the process does not revoke credentials.
@@ -147,7 +149,7 @@ Use one bot, one Railway replica, one persistent volume and one Cloudflare sched
 | `RECOMMENDED` | Optional comma-separated public market usernames |
 | `PORT` | 8080 |
 
-2. Deploy the Dockerfile with a volume at `/app/state`. Disable Railway cron, enable serverless sleep and select on-failure restarts with three retries. Use the generated HTTPS domain on the configured port. Verify the live settings after upload. Without `WEBHOOK_SECRET` the image runs the standalone one-shot job.
+2. Deploy the Dockerfile with a volume at `/app/state`. Disable Railway cron, enable serverless sleep and select on-failure restarts with three retries. Use the generated HTTPS domain on the configured port. Verify the live settings after upload. Set them explicitly in Railway for new services. Existing services stop reading `railway.json` on 2027-01-01 according to the [migration guide](https://docs.railway.com/infrastructure-as-code). Without `WEBHOOK_SECRET` the image runs the standalone one-shot job.
 3. Confirm `GET /health` returns 200 and unauthenticated POST requests to `/tick`, `/reader` and `/bot` return 403. The first boot imports settings and preserves existing website keys and prices. Subsequent changes live in SQLite. Protect the volume and its backups.
 4. From `scheduler/`, run `node test.mjs`, then `wrangler deploy --secrets-file /private/path/clock.json`. Use a private JSON object with only `ORIGIN` (the HTTPS Railway origin) and `CLOCK_SECRET`. Choose a unique Worker name for your installation. The Worker has no public route. It posts to `/tick` at minutes 17 and 47 UTC and once at 08:00 Kyiv time. Both UTC morning slots are configured. The Worker selects the current offset using `Europe/Kyiv`.
 5. Stop any long poller for this bot. For the local agent use `python3 mac_reader.py menu-off`. Use Telegram [setWebhook](https://core.telegram.org/bots/api#setwebhook) with the HTTPS origin plus `/bot`, `secret_token` matching `WEBHOOK_SECRET`, `max_connections=1` and allowed updates `message` and `callback_query`. Keep pending updates. Confirm the URL with getWebhookInfo and open `/menu`. Register the commands in `pilot.COMMANDS` for private chats and add `/admin` for the owner.

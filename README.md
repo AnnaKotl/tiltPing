@@ -4,6 +4,8 @@ Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a 
 
 **Private beta** · Ukrainian bot interface. Invited users need only Telegram. Self-hosting requires Python 3.11+, a bot token and persistent SQLite storage.
 
+[Change searches, pause, recover or troubleshoot limits](OPERATIONS.md) · [Installation](SETUP.md)
+
 ## Use the hosted bot
 
 1. Open a personal invite and tap **Start**. The owner approves each guest.
