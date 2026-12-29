@@ -73,8 +73,12 @@ class SearchForm(QWidget):
         self.chat_alerts = cfg.get("chat_alerts", False)
         self.choose = button("Чати Telegram…", self.pick)
         self.clear_chats = button("Прибрати", self.reset_chats)
+        self.destination = label("", "muted")
+        for check in self.sources.values():
+            check.toggled.connect(self.update_chats)
         self.update_chats()
         box.addLayout(line(*self.sources.values(), None, self.choose, self.clear_chats))
+        box.addWidget(self.destination)
         self.message = label("", "warning")
         self.message.setFixedHeight(22)
         self.terms.setFocus()
@@ -89,6 +93,16 @@ class SearchForm(QWidget):
         self.setTabOrder(self.exclude, self.budget)
 
     def update_chats(self):
+        selected = [core.WEB[k] for k, c in self.sources.items() if c.isChecked()]
+        sites = " і ".join(selected)
+        if selected:
+            verb = "отримають" if len(selected) > 1 else "отримає"
+            message = f"Пошуковий запит {verb} {sites}."
+        elif self.chats:
+            message = "Пошук лише в чатах. Слова перевіряються на цьому ПК."
+        else:
+            message = "Вибери сайт або чати Telegram."
+        self.destination.setText(message)
         self.choose.setText(f"Telegram · {len(self.chats)}" if self.chats else "Чати Telegram…")
         self.clear_chats.setVisible(bool(self.chats))
         self.clear_chats.setAccessibleName("Прибрати Telegram з цього пошуку")
@@ -209,7 +223,7 @@ class PairDialog(QDialog):
         box.addLayout(line(code, button("Копіювати", lambda: (code.selectAll(), code.copy()))))
         box.addWidget(
             label(
-                "3. Натисни «Підключити». Збіги із сайтів надходитимуть у цей чат. Сповіщення про дописи вмикай окремо для кожного пошуку. Токен діє у програмі до виходу.",
+                "3. Натисни «Підключити». Бот отримає назву пошуку, ціну, опис і посилання для збігів із сайтів. Для чатів сповіщення вмикаються окремо. Токен зберігаємо в пам’яті до виходу.",
                 "muted",
             )
         )

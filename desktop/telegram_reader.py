@@ -134,8 +134,14 @@ class Reader:
         self.pending = None
 
     def submit(self, action, *args):
-        self.pending = asyncio.run_coroutine_threadsafe(self._call(action, *args), self.loop)
-        return self.pending
+        future = asyncio.run_coroutine_threadsafe(self._call(action, *args), self.loop)
+        self.pending = future
+        future.add_done_callback(self._release)
+        return future
+
+    def _release(self, future):
+        if self.pending is future:
+            self.pending = None
 
     async def _call(self, action, *args):
         try:
@@ -220,9 +226,9 @@ class Reader:
             self.ticket = self.owner = self.client = None
 
     def close(self):
-        if self.pending:
-            self.pending.cancel()
-            self.pending = None
+        pending = self.pending
+        if pending:
+            pending.cancel()
         done = asyncio.run_coroutine_threadsafe(self._close(), self.loop)
         try:
             return done.result(timeout=6)

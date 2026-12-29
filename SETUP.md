@@ -13,6 +13,16 @@ Choose one route. Desktop runs on your computer without a hosting account. It do
 
 The packages are development builds without publisher signing or Apple notarization. Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
 
+### Desktop privacy
+
+**Without Telegram.** Start the app and choose OLX or Prom. There is no Telegram login, API key or bot requirement. On a mixed search, signing out stops the chat checks and clears chat matches. Scheduled marketplace checks and an independently paired bot continue. A chat-only search waits for sign-in. Copying or opening a link is a separate action.
+
+**Connections.** Desktop requests public listings over HTTPS from `www.olx.ua` and `prom.ua` when selected. OLX starts checked. Both sites receive the main phrases in the request URL when selected. To keep chat keywords off the sites, clear both checkboxes. The reader uses Telegram's account API to load dialogs and selected history. The optional bot uses `api.telegram.org` for pairing and delivery. Pair only a bot you control. Pairing can return other pending bot updates. In-flight sends may complete after disconnect. No tiltPing server or analytics service receives Desktop searches.
+
+**Local state.** The search database is unencrypted. Keep it and its backups private. The app uses [SQLite temporary storage](https://www.sqlite.org/pragma.html#pragma_temp_store) for chat matches. If memory storage cannot be confirmed, chat sign-in stays disabled. User credentials, QR images and chat results are kept out of the app's persistent data. The OS can still retain information through swap, crash reports, clipboard history or screenshots. Use a trusted computer, lock the screen when away and review active Telegram devices after an abnormal exit.
+
+**Verify locally.** In a desktop development environment, run `python -m desktop.checks -q`. [Privacy checks](desktop/privacy_checks.py) simulate HTTPS and Telegram connections, inspect SQLite files and check logout and mixed searches. [Reader tests](desktop/chat_checks.py) cover account isolation, protected posts and alert content. These tests use synthetic data. They cannot certify the OS, a third-party binary or a real account.
+
 ### Searches and history
 
 - Enter one or two phrases separated by commas. A title, message or caption must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a result matching any excluded term.

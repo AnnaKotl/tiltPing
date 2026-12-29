@@ -79,6 +79,8 @@ def database(path):
     db.row_factory = sqlite3.Row
     db.executescript("""
         PRAGMA foreign_keys=ON;
+        PRAGMA trusted_schema=OFF;
+        PRAGMA secure_delete=ON;
         CREATE TABLE IF NOT EXISTS watches(
           id INTEGER PRIMARY KEY AUTOINCREMENT, cfg TEXT NOT NULL,
           active INTEGER DEFAULT 1, rev INTEGER DEFAULT 0, due INTEGER DEFAULT 0,
@@ -102,6 +104,21 @@ def database(path):
 
 
 def save(db, cfg, ident=None):
+    allowed = {
+        "name",
+        "any",
+        "require",
+        "exclude",
+        "sources",
+        "minutes",
+        "budget_uah",
+        "chats",
+        "chat_alerts",
+    }
+    if set(cfg) - allowed or any(
+        not re.fullmatch("[0-9a-f]{64}", token) for token in cfg.get("chats", ())
+    ):
+        raise ValueError("Невідомі параметри пошуку.")
     raw = json.dumps(cfg, ensure_ascii=False)
     with db:
         if ident is None:
@@ -128,7 +145,10 @@ def toggle(db, ident):
 def plan(db, now):
     requests = {}
     for row in db.execute("SELECT * FROM watches WHERE active=1 AND due<=? ORDER BY due,id", (now,)):
-        pages = tuple(dict.fromkeys(subscriptions.pages(json.loads(row["cfg"]))))
+        cfg = json.loads(row["cfg"])
+        if not cfg.get("sources"):
+            continue
+        pages = tuple(dict.fromkeys(subscriptions.pages(cfg)))
         if pages:
             requests[row["id"], row["rev"]] = pages
     return requests
@@ -140,9 +160,12 @@ def apply(db, token, results, now):
     if not row:
         return []
     cfg = json.loads(row[0])
+    allowed_pages = set(subscriptions.pages(cfg))
     alerts, cards, report = [], {}, []
     with db:
         for (site, url), items in results.items():
+            if site not in WEB or (site, url) not in allowed_pages:
+                continue
             if items is None:
                 report.append(SOURCES[site] + " · недоступно")
                 continue
@@ -151,7 +174,8 @@ def apply(db, token, results, now):
             )
             for item in items:
                 if (
-                    (ready or item.key not in cards)
+                    item.key.startswith(site + "/")
+                    and (ready or item.key not in cards)
                     and monitor.matches(cfg, item.title)
                     and valid_link(site, item.url)
                 ):
@@ -189,6 +213,15 @@ def price(amount):
 
 def summaries(cfg, alerts):
     """Bound message size and isolate seller text from the trusted link."""
+    alerts = [
+        (item, previous)
+        for item, previous in alerts
+        if (site := item.key.partition("/")[0]) in WEB
+        and site in cfg["sources"]
+        and valid_link(site, item.url)
+    ]
+    if not alerts:
+        return
     heading = f"<b>{escape(cfg['name'])}</b> · оновлень {len(alerts)}"
     text = heading
     for item, previous in alerts:

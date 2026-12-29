@@ -25,6 +25,17 @@ Set a budget and tell tiltPing what to look for. When a seller drops a price fro
 
 Both editions use the same marketplace parsers and matching rules. Each installation has its own searches and history. Desktop talks directly to the sites you choose. It runs without a tiltPing account, hosting or a subscription. Only chat search needs a Telegram user session.
 
+## Desktop privacy
+
+| What you use | What you need | What leaves the computer |
+| --- | --- | --- |
+| OLX or Prom | No Telegram login or keys | Search phrases go to the selected sites. Filters and budget are evaluated locally. |
+| Marketplace alerts on your phone | Personal bot token and private pairing code | Telegram receives the search name, listing details, price and link. |
+| Search in groups and channels | Your Telegram API ID, API Hash and account login | Telegram sees the account and requested chats. Desktop matches keywords locally. |
+| Chat alerts on your phone | Both connections on the same account and per-search opt-in | Telegram gets the price information and a message link when available. |
+
+A mixed search keeps checking the sites when you sign out of Telegram. Account login lets Telegram return dialog previews, including personal ones. Only selected groups and channels are queried for history. [Read the data flow and limits](SETUP.md#desktop-privacy) before signing in.
+
 ## First search
 
 1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
@@ -41,7 +52,7 @@ Keep camera deals in one search and second-hand books in another. Open **Чат�
 
 <img src="desktop/preview-chats.png" width="500" alt="Telegram picker showing a sample folder, two selected chats and an optional phone alert setting.">
 
-The reader uses a full Telegram account session. tiltPing requests message history only for the chosen chats. The session and matches live in memory, so you sign in again on each launch. Your search terms and account-specific chat hashes stay on this computer.
+The reader uses a full Telegram account session. tiltPing requests message history only for the chosen chats. The session and matches live in memory, so you sign in again on each launch. Desktop saves your search settings and account-specific chat hashes locally. Each selected marketplace receives the main search phrases. For chat-only matching, uncheck both sites.
 
 **Phone alerts are separate.** You can search chats without a bot or get marketplace alerts without signing in to read chats. To forward a chat match, opt in for that search and pair your bot from the same Telegram account. The alert shows the price and a link when available. Post text stays out of the alert.
 

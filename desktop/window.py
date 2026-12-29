@@ -146,7 +146,7 @@ class Window(QWidget):
             "Згорни вікно, щоб пошук тривав. Під час сну або після виходу перевірки зупиняються.\n\n"
             "Кожен сайт перевіряємо з першої сторінки. Після першого збору у «Змінах» з’являються нові збіги "
             "й зниження цін. Виділена ціна вкладається в бюджет.\n\n"
-            "Для пошуку в чатах увійди у свій акаунт. Під час перевірки читаємо до 100 останніх дописів у кожному вибраному чаті. Перший збір тихий. При виході з акаунта збіги Telegram зникають.\n\n"
+            "OLX і Prom працюють без Telegram. Для пошуку в чатах увійди у свій акаунт. Під час перевірки читаємо до 100 останніх дописів у кожному вибраному чаті. Перший збір тихий. При виході з акаунта збіги Telegram зникають.\n\n"
             "Бот для сповіщень підключається окремо. Для збігів із чатів дозволь сповіщення у виборі чатів.",
         )
 
@@ -158,6 +158,13 @@ class Window(QWidget):
 
     def connect_reader(self, parent):
         if self.chats is None:
+            if not telegram_scan.memory_only(self.db):
+                QMessageBox.warning(
+                    parent,
+                    "Telegram",
+                    "Ця збірка SQLite не гарантує зберігання в пам’яті. Пошук у чатах вимкнено. Пошук на сайтах працює.",
+                )
+                return None
             dialog = Login(parent)
             success = dialog.exec()
             if success:
@@ -187,17 +194,24 @@ class Window(QWidget):
         reader = self.chats.reader
         self.chats = None
         self.delivery.clear_chats()
-        with self.db:
-            telegram_scan.forget(self.db)
         self.login.setText("Увійти в Telegram")
         self.table.clearContents()
-        if self.ident:
-            self.select(self.watches.currentItem())
-        end_session(reader, self)
+        self.detail.clear()
+        try:
+            with self.db:
+                telegram_scan.forget(self.db)
+            if self.ident:
+                self.select(self.watches.currentItem())
+        finally:
+            end_session(reader, self)
+
+    def shutdown(self):
+        self.timer.stop()
+        self.delivery = Delivery()
+        self.disconnect_reader()
 
     def closeEvent(self, event):
-        self.timer.stop()
-        self.disconnect_reader()
+        self.shutdown()
         super().closeEvent(event)
 
     def chat_info(self):

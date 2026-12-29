@@ -7,6 +7,7 @@ import segno
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -76,7 +77,7 @@ class Login(QDialog):
         box.addWidget(self.qr)
         box.addWidget(
             label(
-                "Вхід дає доступ до акаунта. Для вибору джерел Telegram повертає список діалогів з останніми повідомленнями. Пошук охопить лише вибрані групи й канали. Сеанс діє до виходу з програми.",
+                "Це повний вхід в акаунт. Telegram повертає список діалогів з останніми повідомленнями, зокрема особистими. Історію читаємо лише у вибраних групах і каналах. Сеанс і збіги залишаються в пам’яті до виходу. Для OLX, Prom і бота цей вхід не потрібен.",
                 "muted",
             )
         )
@@ -87,6 +88,12 @@ class Login(QDialog):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.password.returnPressed.connect(self.submit)
+        if app := QApplication.instance():
+            app.aboutToQuit.connect(self.cancel_pending)
+
+    def cancel_pending(self):
+        if self.reader and not self.catalog:
+            self.reject()
 
     def run(self, action, *args):
         self.go.setEnabled(False)
@@ -100,7 +107,7 @@ class Login(QDialog):
         if self.phase == "password":
             if self.password.text():
                 self.run(self.reader.unlock, self.password.text())
-                self.password.clear()
+                self.password.setText("")
             return
         if self.phase == "authorized":
             self.run(self.reader.list_sources)
@@ -111,7 +118,7 @@ class Login(QDialog):
             self.error.setText("Перевір API ID та 32 символи API Hash.")
             return
         if self.reader:
-            self.reader.close()
+            end_session(self.reader, self)
         self.reader = Reader()
         self.app_id.hide()
         self.key.hide()
@@ -147,8 +154,8 @@ class Login(QDialog):
         elif result == "authorized":
             self.phase = result
             self.password.hide()
-            self.app_id.clear()
-            self.key.clear()
+            self.app_id.setText("")
+            self.key.setText("")
             self.hint.setText("Завантажую папки, канали й групи…")
             self.go.setText("Завантажити")
             self.run(self.reader.list_sources)
@@ -162,8 +169,12 @@ class Login(QDialog):
 
     def done(self, result):
         self.timer.stop()
+        self.pending = None
         for field in (self.key, self.app_id, self.password, self.qr):
-            field.clear()
+            if isinstance(field, QLineEdit):
+                field.setText("")
+            else:
+                field.clear()
         if not result and self.reader:
             end_session(self.reader, self)
             self.reader = None

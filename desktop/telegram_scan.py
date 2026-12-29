@@ -27,19 +27,34 @@ def setup(db):
     """)
 
 
+def memory_only(db):
+    # SQLITE_TEMP_STORE=0 overrides PRAGMA even when the requested value reads back as 2.
+    mode = db.execute("PRAGMA temp_store").fetchone()
+    return bool(
+        mode
+        and mode[0] == 2
+        and any(
+            row[0] in {"TEMP_STORE=1", "TEMP_STORE=2", "TEMP_STORE=3"}
+            for row in db.execute("PRAGMA compile_options")
+        )
+    )
+
+
 def forget(db, ident=None):
     for table in ("tg_ready", "tg_listings", "tg_events"):
         db.execute(f"DELETE FROM {table} WHERE ? IS NULL OR watch=?", (ident, ident))
 
 
 def record(db, ident, cfg, source, cards, now):
+    if source.token not in cfg.get("chats", ()) or not memory_only(db):
+        return []
     ready = db.execute(
         "SELECT 1 FROM tg_ready WHERE watch=? AND peer=?", (ident, source.token)
     ).fetchone()
     alerts = []
     with db:
         for item in reversed(cards):
-            if not monitor.matches(cfg, item.title):
+            if not item.key.startswith(f"tg/{source.token}/") or not monitor.matches(cfg, item.title):
                 continue
             if item.url and not core.valid_link("tg", item.url):
                 continue
@@ -132,7 +147,7 @@ class ChatScan:
                     alerts = []
                 else:
                     alerts = record(self.db, token[0], cfg, self.catalog.sources[peer], cards, now)
-                reports[token[0]] = (alerts, cfg.get("chat_alerts", False))
+                reports[token[0]] = (alerts, cfg.get("chat_alerts") is True)
                 self.schedule[token] = (now, now + cfg["minutes"] * 60)
         if self.jobs and monotonic() >= self.next_request:
             peer = next(iter(self.jobs))

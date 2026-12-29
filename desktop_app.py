@@ -44,7 +44,7 @@ def main():
         return 1
     try:
         window = Window(db, QSettings(str(folder / "appearance.ini"), QSettings.IniFormat))
-        app.aboutToQuit.connect(window.disconnect_reader)
+        app.aboutToQuit.connect(window.shutdown)
         if smoke:
             from desktop.chat_dialogs import qr_image
 
