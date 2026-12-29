@@ -1,0 +1,82 @@
+"""One outstanding page request per machine. SQLite never leaves the UI thread."""
+
+from concurrent.futures import Future
+from threading import Thread
+from time import monotonic
+
+from desktop import core, network
+
+
+def background(fn, *args):
+    result = Future()
+
+    def work():
+        try:
+            result.set_result(fn(*args))
+        except Exception:  # noqa: BLE001 -- isolate worker failures from the UI.
+            # Do not pass server payloads, credentials or request paths to the UI.
+            result.set_result(None)
+
+    Thread(target=work, daemon=True).start()
+    return result
+
+
+class Runner:
+    def __init__(self, db):
+        self.db = db
+        self.jobs = {}
+        self.pages = {}
+        self.pending = None
+        self.start_after = 0
+
+    def tick(self, now):
+        if not self.jobs:
+            self.jobs = core.plan(self.db, now)
+        alerts = {}
+        if self.pending:
+            key, future = self.pending
+            if not future.done():
+                return None
+            self.pages[key] = future.result()
+            self.pending = None
+        changed = False
+        for token, requests in list(self.jobs.items()):
+            if not self.db.execute(
+                "SELECT 1 FROM watches WHERE id=? AND rev=? AND active=1", token
+            ).fetchone():
+                del self.jobs[token]
+            elif all(key in self.pages for key in requests):
+                batch = {key: self.pages[key] for key in requests}
+                alerts[token[0]] = core.apply(self.db, token, batch, now)
+                del self.jobs[token]
+                changed = True
+        if not self.jobs:
+            self.pages.clear()
+        elif monotonic() >= self.start_after:
+            key = next(k for pages in self.jobs.values() for k in pages if k not in self.pages)
+            self.pending = (key, background(network.fetch, *key))
+            self.start_after = monotonic() + 2
+        return alerts if changed else None
+
+
+class Delivery:
+    def __init__(self):
+        self.account = None
+        self.queue = []
+        self.pending = None
+        self.after = 0
+
+    def tick(self):
+        sent = None
+        if self.pending and self.pending.done():
+            sent = self.pending.result() is True
+            self.pending = None
+        if self.account and self.queue and not self.pending and monotonic() >= self.after:
+            self.pending = background(self.send, self.account, self.queue.pop(0))
+            self.after = monotonic() + 2
+        return sent
+
+    @staticmethod
+    def send(account, text):
+        network.notify(account, text)
+        return True

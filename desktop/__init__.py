@@ -1,0 +1,1 @@
+"""Single-user desktop edition."""

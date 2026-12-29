@@ -1,0 +1,63 @@
+"""Windowed launcher. No shared bot configuration or listener."""
+
+import os
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+from desktop import core, network
+
+
+def main():
+    os.umask(0o077)
+    if "--probe" in sys.argv:
+        return network.probe()
+
+    from PySide6.QtCore import QLockFile, QSettings, QTimer
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from desktop.window import Window
+
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName("tiltPing")
+    app.setStyle("Fusion")
+    app.setPalette(app.style().standardPalette())
+    smoke = "--smoke-test" in sys.argv
+    temp = tempfile.TemporaryDirectory() if smoke else None
+    folder = Path(temp.name) if smoke else core.data_dir()
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = QLockFile(str(folder / "instance.lock"))
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0):
+            QMessageBox.information(
+                None, "tiltPing", "Перевір, чи tiltPing уже відкрито та чи доступна папка даних."
+            )
+            return 1
+        db = core.database(folder / "searches.sqlite3")
+    except (OSError, sqlite3.Error):
+        if not smoke:
+            QMessageBox.critical(None, "tiltPing", "Не вдалося відкрити локальну базу пошуків.")
+        return 1
+    try:
+        window = Window(db, QSettings(str(folder / "appearance.ini"), QSettings.IniFormat))
+        if smoke:
+            window.timer.stop()
+            ident = core.save(db, core.criteria("TX16S", "", "", "8500", ["olx"], 3))
+            core.toggle(db, ident)
+            window.reload()
+            if window.ident != ident:
+                return 1
+            QTimer.singleShot(250, window.close)
+        window.show()
+        return app.exec()
+    finally:
+        db.close()
+        lock.unlock()
+        if temp:
+            temp.cleanup()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

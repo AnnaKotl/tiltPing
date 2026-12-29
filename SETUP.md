@@ -1,5 +1,61 @@
 # Setup and operations
 
+## Desktop
+
+Choose one route. Desktop runs on your computer without a hosting account. It does not load the shared bot's `.env`, `watch.json`, Telegram session or database.
+
+| Route | Steps |
+| --- | --- |
+| macOS package | Extract a trusted Mac build for your chip and open `tiltPing.app`. The Apple Silicon build targets macOS 14 or later. |
+| Windows package | Extract the entire Windows x64 ZIP. Open `tiltPing.exe` inside the extracted folder. Keep `_internal` beside it. |
+| Windows source | Install 64-bit Python 3.13 with the `py` launcher. Extract the source and double-click `Start-Windows.cmd`. The first run downloads the pinned desktop dependencies into a per-user virtual environment. |
+| macOS source | Follow [Build from source](README.md#build-from-source) in a fresh checkout. |
+
+The packages are development builds without publisher signing or Apple notarization. Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
+
+### Searches and history
+
+- Enter one or two title phrases separated by commas. A title must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a title matching any excluded term.
+- Budgets highlight prices in UAH. Over-budget and unpriced items remain visible and can trigger alerts. A recognized multi-product offer cannot trigger a price drop.
+- Choose 3–10,080 minutes for OLX or 10–10,080 minutes with Prom. Requests run in sequence. Matching pages are shared within a scan. The interval starts after the check finishes.
+- A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches and price drops. Older entries can be unavailable now.
+- Use **+** for another search. Pause and resume it independently. Editing keywords or sources resets that search's current list and baseline while keeping its event history. Deleting a search removes its local history after confirmation.
+- Minimize to keep checking. Quitting, sleeping or shutting down stops checks. Reopen manually after a restart. Due searches run once on wake or launch. Failed pages retain their last results and retry at the next interval. There is no catch-up for listings that disappeared while offline.
+
+### Phone alerts
+
+1. Create a separate bot with `/newbot` in [@BotFather](https://t.me/BotFather). Use an idle bot without a webhook or other polling client. Never share its token.
+2. Click **Підключити Telegram**. Paste the token into the password field. Send the displayed one-time code to your own bot in a private chat within five minutes. Click **Підключити**.
+3. Click **Надіслати тест** and check your phone. Leave the app running. New matches and price drops include the source link. Open the marketplace to contact the seller.
+
+Pairing checks private messages via [getUpdates](https://core.telegram.org/bots/api#getupdates). Delivery uses [sendMessage](https://core.telegram.org/bots/api#sendmessage). Telegram receives the search name and matching listing details after pairing. Desktop never reads your Telegram folders. The token and pending sends stay in memory. Disconnecting drops queued sends. Pair again after exit. Delivery is best effort. Check **Зміни** if a message fails.
+
+### Data and removal
+
+Desktop stores `searches.sqlite3` and `appearance.ini` in the current user's folder. Treat the database as private. It is not encrypted by the app.
+
+- macOS · `~/Library/Application Support/tiltPing Desktop/`
+- Windows · `%LOCALAPPDATA%\tiltPing Desktop\`
+
+Quit before copying the database for backup. Removing the app leaves history intact. To erase local history, remove the data folder after quitting. The Windows source launcher also keeps its isolated environment there.
+
+### Build and verify
+
+In a dedicated desktop environment with Python 3.13, run from the repository root on the target OS.
+
+```sh
+python -m pip install --only-binary=:all: -r desktop/build.txt
+python -m desktop.checks -q
+python desktop_app.py --smoke-test
+python -m desktop.package
+```
+
+The tests use synthetic listings and a simulated Telegram API. The smoke test opens a temporary, offline window and exits. Optional `python desktop_app.py --probe` reads public OLX and Prom pages and prints counts without storing data.
+
+The package command runs the packaged smoke test and writes a ZIP and SHA-256 file to `dist/`. The manual [Desktop packages workflow](.github/workflows/desktop.yml) builds on Windows and macOS without deploying the bot or publishing a release. Native packages are for local testing. Before public distribution, review bundled third-party licenses, signing and platform requirements.
+
+## Standalone CLI and shared service
+
 For an existing shared bot, start with [daily operations](OPERATIONS.md). See [Hosted beta](#hosted-beta) for provisioning. Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
 
 ## Pair a Telegram bot

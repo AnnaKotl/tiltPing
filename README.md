@@ -1,12 +1,56 @@
 # tiltPing
 
-Track FPV gear listings on Ukrainian marketplaces and in Telegram groups. Get a Telegram message with the source link when a listing appears or its price drops.
+**Watch OLX and Prom from your computer. Open the deal on your phone.**
 
-**Private beta** · Ukrainian bot interface. Invited users need only Telegram. Self-hosting requires Python 3.11+, a bot token and persistent SQLite storage.
+A seller drops a price from **9 500 грн to 7 500 грн**. tiltPing remembers the previous price, records the change and, if you connect your own Telegram bot, sends a link straight to the listing.
 
-[Change searches, pause, recover or troubleshoot limits](OPERATIONS.md) · [Installation](SETUP.md)
+[Run on your computer](SETUP.md#desktop) · [Connect Telegram](SETUP.md#phone-alerts) · [Host a shared bot](SETUP.md#hosted-beta) · [Bot commands](OPERATIONS.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="desktop/preview-dark.png">
+  <img src="desktop/preview-light.png" alt="tiltPing Desktop in Ukrainian. The Changes tab shows new listings and price drops from OLX and Prom." width="1090">
+</picture>
+
+*Desktop with sample listings. Prices within the selected budget are highlighted.*
+
+## Choose where searches run
+
+| | Desktop | Hosted bot |
+| --- | --- | --- |
+| Who runs it | You, on Windows or macOS | A bot operator, on their server |
+| Where you work | A Ukrainian desktop app | A private Telegram chat |
+| When it checks | While the app is open and the computer is awake and online | On the server schedule, even with your computer off |
+| What you need | The app. Telegram is optional | An approved invite, or your own deployment and bot token |
+| Where searches live | Your local SQLite database | The operator's persistent database |
+
+Both editions use the same marketplace parsers and matching rules. Each installation has its own searches and history. Desktop has no account, hosted backend or subscription. It contacts marketplaces directly.
+
+## First search
+
+1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
+2. Pick OLX, Prom or both. Set the interval and click **Почати пошук**. The first successful scan fills **Знайдено** without sending alerts.
+3. Look in **Зміни** for new matches and price drops. Double-click a row to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
+
+**Going out?** [Pair a personal bot](SETUP.md#phone-alerts), send a test, then minimize the window. Leave the computer awake. Closing the app stops the checks. Your history stays on the computer.
+
+Desktop checks the first page of each query. The minimum interval is **3 minutes for OLX** or **10 minutes with Prom**. Short-lived listings can disappear between checks. A newly seen listing may have moved up from another page.
+
+## Build from source
+
+Use Python 3.13 and a clean virtual environment. On Windows, `Start-Windows.cmd` sets up the desktop environment for you.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --only-binary=:all: -r desktop/requirements.txt
+python desktop_app.py
+```
+
+[Windows setup, local data and portable builds](SETUP.md#desktop) · [Shared bot deployment](SETUP.md#hosted-beta)
 
 ## Use the hosted bot
+
+The shared bot is in private beta. Guests use Telegram only. Self-hosting requires Python 3.11+, a dedicated bot token and persistent SQLite storage.
 
 1. Open a personal invite and tap **Start**. The owner approves each guest.
 2. Send `/new`, pick a template or enter keywords, set a budget and select a schedule. Choose OLX, Prom or both. Shafa is paused for all users.

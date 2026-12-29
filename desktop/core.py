@@ -1,0 +1,193 @@
+"""Local state and scheduling. The UI thread owns the database."""
+
+import json
+import os
+import re
+import sqlite3
+import sys
+from html import escape
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import monitor
+import searches
+import sites
+import subscriptions
+
+SOURCES = {"olx": "OLX", "prom": "Prom"}
+
+
+def data_dir():
+    if sys.platform == "darwin":
+        root = Path.home() / "Library/Application Support"
+    elif sys.platform == "win32":
+        root = Path(os.environ["LOCALAPPDATA"])
+    else:
+        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    return root / "tiltPing Desktop"
+
+
+def criteria(terms, require, exclude, budget, sources, minutes):
+    words = searches.words(terms)
+    if len(words) > 2:
+        raise ValueError("Для одного пошуку можна вказати до двох основних фраз.")
+    if not sources or set(sources) - SOURCES.keys():
+        raise ValueError("Вибери OLX, Prom або обидва сайти.")
+    minimum = max(monitor.INTERVAL[s] for s in sources) // 60
+    if not minimum <= minutes <= 10080:
+        raise ValueError(f"Вибери інтервал від {minimum} хвилин до тижня.")
+    rule = {
+        "name": ", ".join(words),
+        "any": words,
+        "sources": sources,
+        "minutes": minutes,
+        "require": searches.words(require) if require.strip() else [],
+        "exclude": searches.words(exclude) if exclude.strip() else [],
+        "budget_uah": searches.budget(budget) if budget.strip() else None,
+    }
+    if not list(subscriptions.pages(rule)):
+        raise ValueError("Введи назву товару.")
+    return rule
+
+
+def valid_link(site, url):
+    try:
+        parts = urlsplit(url)
+        return (
+            site in SOURCES
+            and parts.scheme == "https"
+            and parts.netloc == urlsplit(sites.SITES[site][0]).netloc
+            and not parts.query
+            and not parts.fragment
+            and not re.search(r"[\s\\\x00-\x1f]|\.\.", url)
+            and bool(re.fullmatch(sites.SITES[site][-1], parts.path))
+        )
+    except ValueError:
+        return False
+
+
+def database(path):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS watches(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, cfg TEXT NOT NULL,
+          active INTEGER DEFAULT 1, rev INTEGER DEFAULT 0, due INTEGER DEFAULT 0,
+          checked INTEGER DEFAULT 0, status TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS ready(
+          watch INTEGER REFERENCES watches ON DELETE CASCADE, url TEXT,
+          PRIMARY KEY(watch,url));
+        CREATE TABLE IF NOT EXISTS listings(
+          watch INTEGER REFERENCES watches ON DELETE CASCADE, key TEXT,
+          title TEXT, url TEXT, price INTEGER, tracked INTEGER, seen INTEGER,
+          PRIMARY KEY(watch,key));
+        CREATE TABLE IF NOT EXISTS events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, watch INTEGER REFERENCES watches ON DELETE CASCADE,
+          key TEXT, title TEXT, url TEXT, price INTEGER, previous INTEGER, stamp INTEGER);
+        CREATE INDEX IF NOT EXISTS event_order ON events(watch,id);
+    """)
+    return db
+
+
+def save(db, cfg, ident=None):
+    raw = json.dumps(cfg, ensure_ascii=False)
+    with db:
+        if ident is None:
+            return db.execute("INSERT INTO watches(cfg) VALUES(?)", (raw,)).lastrowid
+        old = json.loads(db.execute("SELECT cfg FROM watches WHERE id=?", (ident,)).fetchone()[0])
+        if any(old[k] != cfg[k] for k in ("any", "require", "exclude", "sources")):
+            db.execute("DELETE FROM ready WHERE watch=?", (ident,))
+            db.execute("DELETE FROM listings WHERE watch=?", (ident,))
+        db.execute(
+            "UPDATE watches SET cfg=?,rev=rev+1,due=0,checked=0,status='' WHERE id=?", (raw, ident)
+        )
+        return ident
+
+
+def toggle(db, ident):
+    with db:
+        db.execute("UPDATE watches SET active=1-active,rev=rev+1,due=0 WHERE id=?", (ident,))
+
+
+def plan(db, now):
+    requests = {}
+    for row in db.execute("SELECT * FROM watches WHERE active=1 AND due<=? ORDER BY due,id", (now,)):
+        pages = tuple(dict.fromkeys(subscriptions.pages(json.loads(row["cfg"]))))
+        requests[row["id"], row["rev"]] = pages
+    return requests
+
+
+def apply(db, token, results, now):
+    ident, _rev = token
+    row = db.execute("SELECT cfg FROM watches WHERE id=? AND rev=? AND active=1", token).fetchone()
+    if not row:
+        return []
+    cfg = json.loads(row[0])
+    alerts, cards, report = [], {}, []
+    with db:
+        for (site, url), items in results.items():
+            if items is None:
+                report.append(SOURCES[site] + " · недоступно")
+                continue
+            ready = bool(
+                db.execute("SELECT 1 FROM ready WHERE watch=? AND url=?", (ident, url)).fetchone()
+            )
+            for item in items:
+                if (
+                    (ready or item.key not in cards)
+                    and monitor.matches(cfg, item.title)
+                    and valid_link(site, item.url)
+                ):
+                    cards[item.key] = (item, ready)
+            db.execute("INSERT OR IGNORE INTO ready VALUES(?,?)", (ident, url))
+        for key, (item, ready) in cards.items():
+            old = db.execute(
+                "SELECT tracked FROM listings WHERE watch=? AND key=?", (ident, key)
+            ).fetchone()
+            drop, tracked = monitor.price_change(cfg, item, old)
+            db.execute(
+                "INSERT OR REPLACE INTO listings VALUES(?,?,?,?,?,?,?)",
+                (ident, key, item.title, item.url, item.price, tracked, now),
+            )
+            if drop or (ready and not old):
+                previous = old[0] if drop else None
+                db.execute(
+                    """INSERT INTO events(watch,key,title,url,price,previous,stamp)
+                              VALUES(?,?,?,?,?,?,?)""",
+                    (ident, key, item.title, item.url, item.price, previous, now),
+                )
+                alerts.append((item, previous))
+        if report:
+            report.append("Показано й попередні збіги.")
+        db.execute(
+            "UPDATE watches SET due=?,checked=?,status=? WHERE id=?",
+            (now + cfg["minutes"] * 60, now, "   ".join(dict.fromkeys(report)), ident),
+        )
+    return alerts
+
+
+def price(amount):
+    return f"{amount:,} грн".replace(",", " ") if amount else "Ціна невідома"
+
+
+def summaries(cfg, alerts):
+    """Bound message size and isolate seller text from the trusted link."""
+    heading = f"<b>{escape(cfg['name'])}</b> · оновлень {len(alerts)}"
+    text = heading
+    for item, previous in alerts:
+        cost = (price(previous) + " → " if previous else "Нове · ") + price(item.price)
+        note = " · ".join(monitor.match_notes(cfg, item))
+        title = " ".join(item.title.split())[:160]
+        link = f'<a href="{escape(item.url)}">Відкрити на {SOURCES[item.key.split("/")[0]]} ↗</a>'
+        block = "\n".join(
+            filter(None, (f"<b>{cost}</b>", f"<code>{escape(title)}</code>", escape(note[:120]), link))
+        )
+        if len(block) > 3200:
+            block = cost + "\n" + escape(title) + "\nДовге посилання доступне на ПК."
+        if len(text) + len(block) > 3800:
+            yield text
+            text = heading
+        text += "\n\n" + block
+    if text != heading:
+        yield text
