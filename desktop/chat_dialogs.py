@@ -1,0 +1,286 @@
+"""Local Telegram sign-in and per-search source selection."""
+
+import re
+from io import BytesIO
+
+import segno
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QVBoxLayout,
+)
+
+from desktop.telegram_reader import Catalog, Failure, Reader
+from desktop.ui import button, icon, label, line
+
+
+def qr_image(url):
+    png = BytesIO()
+    segno.make_qr(url, error="m").save(png, kind="png", scale=6, border=4)
+    image = QPixmap()
+    image.loadFromData(png.getvalue(), "PNG")
+    return image
+
+
+def end_session(reader, parent):
+    if not reader.close():
+        QMessageBox.warning(
+            parent,
+            "Telegram",
+            "Вихід з Telegram не підтверджено. Відкрий Налаштування → Пристрої в Telegram і заверши сеанс tiltPing Desktop.",
+        )
+
+
+class Login(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Читання Telegram")
+        self.setFixedWidth(510)
+        self.reader = None
+        self.catalog = None
+        self.pending = None
+        self.phase = "start"
+        box = QVBoxLayout(self)
+        box.setContentsMargins(24, 22, 24, 20)
+        box.setSpacing(12)
+        box.addWidget(label("Вхід у Telegram", "heading"))
+        self.hint = label(
+            "Введи свої API ID та API Hash з my.telegram.org → API development tools. Далі відскануй QR-код у Telegram на телефоні."
+        )
+        box.addWidget(self.hint)
+        self.app_id = QLineEdit()
+        self.key = QLineEdit()
+        self.password = QLineEdit()
+        for field, title in (
+            (self.app_id, "API ID"),
+            (self.key, "API Hash"),
+            (self.password, "Пароль двоетапної перевірки"),
+        ):
+            field.setAccessibleName(title)
+            field.setPlaceholderText(title)
+            if field is not self.app_id:
+                field.setEchoMode(QLineEdit.Password)
+            box.addWidget(field)
+        self.password.hide()
+        self.qr = QLabel()
+        self.qr.setAlignment(Qt.AlignCenter)
+        self.qr.hide()
+        box.addWidget(self.qr)
+        box.addWidget(
+            label(
+                "Вхід дає доступ до акаунта. Для вибору джерел Telegram повертає список діалогів з останніми повідомленнями. Пошук охопить лише вибрані групи й канали. Сеанс діє до виходу з програми.",
+                "muted",
+            )
+        )
+        self.error = label("", "warning")
+        box.addWidget(self.error)
+        self.go = button("Отримати QR", self.submit, "primary")
+        box.addLayout(line(None, button("Скасувати", self.reject), self.go))
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.password.returnPressed.connect(self.submit)
+
+    def run(self, action, *args):
+        self.go.setEnabled(False)
+        self.error.clear()
+        self.pending = self.reader.submit(action, *args)
+        self.timer.start(150)
+
+    def submit(self):
+        if self.timer.isActive():
+            return
+        if self.phase == "password":
+            if self.password.text():
+                self.run(self.reader.unlock, self.password.text())
+                self.password.clear()
+            return
+        if self.phase == "authorized":
+            self.run(self.reader.list_sources)
+            return
+        api_id = self.app_id.text().strip()
+        api_hash = self.key.text().strip()
+        if not re.fullmatch("[1-9][0-9]{0,9}", api_id) or not re.fullmatch("[0-9a-fA-F]{32}", api_hash):
+            self.error.setText("Перевір API ID та 32 символи API Hash.")
+            return
+        if self.reader:
+            self.reader.close()
+        self.reader = Reader()
+        self.app_id.hide()
+        self.key.hide()
+        self.hint.setText("Підключаюся до Telegram…")
+        self.run(self.reader.start, api_id, api_hash)
+
+    def poll(self):
+        if not self.pending.done():
+            return
+        self.timer.stop()
+        result = self.pending.result()
+        self.pending = None
+        self.qr.clear()
+        self.qr.hide()
+        if isinstance(result, Failure):
+            self.error.setText(result.message)
+            self.go.setEnabled(True)
+            if self.phase == "start":
+                self.app_id.show()
+                self.key.show()
+                self.hint.setText("Спробуй знову отримати QR.")
+            return
+        if isinstance(result, Catalog):
+            self.catalog = result
+            self.accept()
+        elif result == "password":
+            self.phase = result
+            self.password.show()
+            self.password.setFocus()
+            self.hint.setText("Telegram запитує пароль двоетапної перевірки.")
+            self.go.setText("Увійти")
+            self.go.setEnabled(True)
+        elif result == "authorized":
+            self.phase = result
+            self.password.hide()
+            self.app_id.clear()
+            self.key.clear()
+            self.hint.setText("Завантажую папки, канали й групи…")
+            self.go.setText("Завантажити")
+            self.run(self.reader.list_sources)
+        else:
+            self.run(self.reader.confirm)
+            self.hint.setText(
+                "На телефоні відкрий Telegram → Налаштування → Пристрої → Під’єднати пристрій. Відскануй код. Нікому його не показуй."
+            )
+            self.qr.setPixmap(qr_image(result))
+            self.qr.show()
+
+    def done(self, result):
+        self.timer.stop()
+        for field in (self.key, self.app_id, self.password, self.qr):
+            field.clear()
+        if not result and self.reader:
+            end_session(self.reader, self)
+            self.reader = None
+        super().done(result)
+
+
+class FolderBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        icon("down", self.palette().text().color().name()).paint(
+            painter, self.width() - 24, self.height() // 2 - 8, 16, 16
+        )
+        painter.end()
+
+
+class Picker(QDialog):
+    def __init__(self, parent, catalog, selection, send):
+        super().__init__(parent)
+        self.setWindowTitle("Чати для пошуку")
+        self.resize(570, 620)
+        self.setMinimumWidth(480)
+        self.catalog = catalog
+        self.selection = set(selection)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(22, 20, 22, 18)
+        box.setSpacing(10)
+        box.addWidget(label("Де шукати в Telegram", "heading"))
+        box.addWidget(
+            label(
+                "Вибери всю папку або окремі чати. Нові чати з папки автоматично не додаватимуться.",
+                "muted",
+            )
+        )
+        self.folder = FolderBox()
+        self.folder.setMaximumWidth(245)
+        self.folder.setAccessibleName("Папка Telegram")
+        self.folder.addItem("Усі канали й групи", None)
+        self.folder.addItem("Вибрані чати", "selected")
+        for fid, name in catalog.folders.items():
+            self.folder.addItem(name, fid)
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("Назва каналу або групи")
+        self.find.setAccessibleName("Назва чату")
+        self.find.setClearButtonEnabled(True)
+        box.addLayout(line(self.folder, self.find))
+        self.chats = QListWidget()
+        self.chats.setAccessibleName("Канали та групи")
+        self.chats.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.items = {}
+        for token, source in sorted(catalog.sources.items(), key=lambda pair: pair[1].title.casefold()):
+            item = QListWidgetItem(f"{source.title}   ·   {source.kind}")
+            item.setData(Qt.UserRole, token)
+            item.setCheckState(Qt.Checked if token in self.selection else Qt.Unchecked)
+            self.chats.addItem(item)
+            self.items[token] = item
+        self.count = label("", "muted")
+        self.all = button("Усі видимі", lambda: self.check(True))
+        self.none = button("Зняти вибір", lambda: self.check(False))
+        box.addLayout(line(self.count, None, self.all, self.none))
+        box.addWidget(self.chats, 1)
+        self.send = QCheckBox("Сповіщати про збіги через мого бота")
+        self.send.setChecked(send)
+        box.addWidget(self.send)
+        box.addWidget(
+            label(
+                "Бот отримає ціну та посилання, якщо його прив’язано до цього ж акаунта. Текст допису залишиться на ПК.",
+                "muted",
+            )
+        )
+        missing = self.selection.difference(catalog.sources)
+        if missing:
+            box.addWidget(
+                label(
+                    f"Недоступні чати ({len(missing)}) буде вилучено з вибору після збереження.",
+                    "warning",
+                )
+            )
+        box.addLayout(
+            line(None, button("Скасувати", self.reject), button("Застосувати", self.accept, "primary"))
+        )
+        self.none.setToolTip("Зняти позначки лише з видимих чатів")
+        if not catalog.sources:
+            box.insertWidget(
+                3,
+                label(
+                    "Немає доступних груп чи каналів. Перевір акаунт або обмеження Telegram.", "warning"
+                ),
+            )
+        self.folder.currentIndexChanged.connect(self.refresh)
+        self.find.textChanged.connect(self.refresh)
+        self.chats.itemChanged.connect(self.refresh)
+        self.refresh()
+
+    def check(self, checked):
+        self.chats.blockSignals(True)
+        for item in self.items.values():
+            if not item.isHidden():
+                item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+        self.chats.blockSignals(False)
+        self.refresh()
+
+    def refresh(self):
+        fid = self.folder.currentData()
+        term = self.find.text().strip().casefold()
+        self.selection = set()
+        visible = 0
+        for token, item in self.items.items():
+            source = self.catalog.sources[token]
+            checked = item.checkState() == Qt.Checked
+            if checked:
+                self.selection.add(token)
+            here = fid is None or fid in source.folders or (fid == "selected" and checked)
+            show = here and term in source.title.casefold()
+            visible += int(show)
+            item.setHidden(not show)
+        self.count.setText(f"Вибрано {len(self.selection)} · видно {visible}")
+        self.all.setText("Вибрати папку" if isinstance(fid, int) and not term else "Усі видимі")
+        self.all.setEnabled(bool(visible))
+        self.none.setEnabled(bool(visible))

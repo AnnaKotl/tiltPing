@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: >-
-          python -m pip install --only-binary=:all: -r desktop/build.txt
+          python -m pip install --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
       - run: python -m desktop.checks -q
       - run: python -m desktop.package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

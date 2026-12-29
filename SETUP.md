@@ -15,20 +15,36 @@ The packages are development builds without publisher signing or Apple notarizat
 
 ### Searches and history
 
-- Enter one or two title phrases separated by commas. A title must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a title matching any excluded term.
+- Enter one or two phrases separated by commas. A title, message or caption must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a result matching any excluded term.
 - Budgets highlight prices in UAH. Over-budget and unpriced items remain visible and can trigger alerts. A recognized multi-product offer cannot trigger a price drop.
-- Choose 3–10,080 minutes for OLX or 10–10,080 minutes with Prom. Requests run in sequence. Matching pages are shared within a scan. The interval starts after the check finishes.
+- Choose 3–10,080 minutes for Telegram or OLX and 10–10,080 minutes with Prom. The marketplace and chat queues run independently. Searches due together share page and chat reads. The interval starts after the check finishes.
 - A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches and price drops. Older entries can be unavailable now.
-- Use **+** for another search. Pause and resume it independently. Editing keywords or sources resets that search's current list and baseline while keeping its event history. Deleting a search removes its local history after confirmation.
+- Use **+** for another search. Pause and resume it independently. Editing keywords resets both baselines. Changing the site list resets web results. Changing chat selection clears that search's Telegram matches and changes. Web event history survives edits. Deleting a search removes its local history after confirmation.
 - Minimize to keep checking. Quitting, sleeping or shutting down stops checks. Reopen manually after a restart. Due searches run once on wake or launch. Failed pages retain their last results and retry at the next interval. There is no catch-up for listings that disappeared while offline.
+
+### Telegram chats
+
+This optional Desktop reader connects directly to Telegram. It runs on the computer with the app. It does not use the hosted service, another person's API credentials or the standalone reader's session. Use an account and chats you are authorized to access. Follow Telegram's [API terms](https://core.telegram.org/api/terms) and group rules.
+
+1. Get your own **API ID** and **API Hash** under [my.telegram.org](https://my.telegram.org) → **API development tools**. See [Telegram's registration guide](https://core.telegram.org/api/obtaining_api_id). Keep the hash private.
+2. Click **Чати Telegram…** on the search form or **Увійти в Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
+3. Choose a folder and click **Вибрати папку** or check individual channels and groups. Filter by name to select only visible rows. Selections accumulate across folders. Review **Вибрані чати**, click **Застосувати**, then save the search. Uncheck OLX and Prom to search Telegram alone.
+4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks add new matches and lower prices on the same post to **Зміни**. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
+5. Click **Вийти з акаунта** to stop the reader and clear chat results. Website checks and the bot connection are independent. On the next launch, sign in again to resume saved chats. To refresh folder membership, sign out and back in, reselect and save.
+
+**What the reader can see.** QR authorization creates a full user session. Telegram has no per-folder login scope. Listing dialogs returns metadata and message previews, including for personal conversations. The app keeps a picker of eligible channels and groups. Private one-to-one chats, bots, departed groups and chats flagged as protected, restricted, fake or scam are excluded. Folder filters use the dialog snapshot at login and may differ from the Telegram app. Joining another chat never expands a saved search automatically.
+
+**What a scan reads.** Only selected chats receive history requests. Matching runs locally on up to 100 latest messages per chat, including captions. The reader skips protected messages and service actions. It does not download media, mark messages read, post to chats or follow links in messages. Open a result to follow its numeric Telegram link. Basic groups without message links show a local preview only. Access can change, and an old match may no longer exist. Busy groups may move past the 100-message window between scans. Large selections take longer. Telegram rate limits delay requests.
+
+**What survives exit.** The app uses a [Telethon memory session](https://docs.telethon.dev/en/stable/concepts/sessions.html) and in-memory SQLite tables for Telegram results. It does not save the QR code, password, API credentials, session keys, chat titles or posts to the app database. Search terms, intervals, alert preferences and account-specific hashes of selected chat IDs persist. Hashes are pseudonyms, not encryption. Treat the computer and backups as sensitive. If logout fails, the app crashes or the computer loses power, check **Telegram → Settings → Devices** and end the **tiltPing Desktop** session. Copies you make, browser history and delivered alerts can outlive the app.
 
 ### Phone alerts
 
 1. Create a separate bot with `/newbot` in [@BotFather](https://t.me/BotFather). Use an idle bot without a webhook or other polling client. Never share its token.
-2. Click **Підключити Telegram**. Paste the token into the password field. Send the displayed one-time code to your own bot in a private chat within five minutes. Click **Підключити**.
-3. Click **Надіслати тест** and check your phone. Leave the app running. New matches and price drops include the source link. Open the marketplace to contact the seller.
+2. Click **Підключити бота**. Paste the token into the password field. Send the displayed one-time code to your own bot in a private chat within five minutes. Click **Підключити**.
+3. Click **Надіслати тест** and check your phone. Leave the app running. Use the source link to open the offer where available.
 
-Pairing checks private messages via [getUpdates](https://core.telegram.org/bots/api#getupdates). Delivery uses [sendMessage](https://core.telegram.org/bots/api#sendmessage). Telegram receives the search name and matching listing details after pairing. Desktop never reads your Telegram folders. The token and pending sends stay in memory. Disconnecting drops queued sends. Pair again after exit. Delivery is best effort. Check **Зміни** if a message fails.
+Pairing checks private messages via [getUpdates](https://core.telegram.org/bots/api#getupdates). Delivery uses [sendMessage](https://core.telegram.org/bots/api#sendmessage). For marketplace matches, the bot receives the search name, price, listing details and link. For opted-in chat matches, the bot receives price information and the Telegram message link when available. A link reveals the numeric chat and message IDs. The bot never needs membership in your groups. Pairing alone does not start the reader. The token and pending sends stay in memory. Disconnecting drops queued sends. Pair again after exit. Delivery is best effort. Check **Зміни** if a message fails.
 
 ### Data and removal
 
@@ -44,7 +60,7 @@ Quit before copying the database for backup. Removing the app leaves history int
 In a dedicated desktop environment with Python 3.13, run from the repository root on the target OS.
 
 ```sh
-python -m pip install --only-binary=:all: -r desktop/build.txt
+python -m pip install --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
 python -m desktop.checks -q
 python desktop_app.py --smoke-test
 python -m desktop.package

@@ -8,7 +8,7 @@ if not exist "%VENV%\Scripts\python.exe" (
 )
 fc /b "desktop\requirements.txt" "%VENV%\installed.txt" >nul 2>&1
 if errorlevel 1 (
-    "%VENV%\Scripts\python.exe" -I -m pip --isolated install --disable-pip-version-check --only-binary=:all: -r "desktop\requirements.txt" || goto fail
+    "%VENV%\Scripts\python.exe" -I -m pip --isolated install --disable-pip-version-check --only-binary=:all: --no-binary=pyaes -r "desktop\requirements.txt" || goto fail
     copy /y "desktop\requirements.txt" "%VENV%\installed.txt" >nul || goto fail
 )
 start "" "%VENV%\Scripts\pythonw.exe" -E -s desktop_app.py

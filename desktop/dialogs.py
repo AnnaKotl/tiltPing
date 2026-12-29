@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 import searches
 from desktop import core, network
+from desktop.chat_dialogs import Picker
 from desktop.runner import background
 from desktop.ui import button, label, line
 
@@ -22,7 +23,7 @@ from desktop.ui import button, label, line
 class SearchForm(QWidget):
     saved = Signal(dict)
 
-    def __init__(self, cfg=None, cancel=None):
+    def __init__(self, cfg=None, cancel=None, connect_reader=None):
         super().__init__()
         self.setMinimumWidth(480)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -62,12 +63,18 @@ class SearchForm(QWidget):
         self.hint = label("", "muted")
         self.hint.setFixedHeight(20)
         right.addWidget(self.hint)
-        self.sources = {key: QCheckBox(title) for key, title in core.SOURCES.items()}
+        self.sources = {key: QCheckBox(title) for key, title in core.WEB.items()}
         for key, check in self.sources.items():
             check.setChecked(key in cfg.get("sources", ["olx"]))
         self.sources["prom"].toggled.connect(self.minimum)
         self.minimum()
-        box.addLayout(line(*self.sources.values(), None))
+        self.connect_reader = connect_reader
+        self.chats = cfg.get("chats", [])
+        self.chat_alerts = cfg.get("chat_alerts", False)
+        self.choose = button("Чати Telegram…", self.pick)
+        self.clear_chats = button("Прибрати", self.reset_chats)
+        self.update_chats()
+        box.addLayout(line(*self.sources.values(), None, self.choose, self.clear_chats))
         self.message = label("", "warning")
         self.message.setFixedHeight(22)
         self.terms.setFocus()
@@ -80,6 +87,27 @@ class SearchForm(QWidget):
             field.textEdited.connect(lambda _, f=field: self.errors[f].clear())
         self.setTabOrder(self.require, self.exclude)
         self.setTabOrder(self.exclude, self.budget)
+
+    def update_chats(self):
+        self.choose.setText(f"Telegram · {len(self.chats)}" if self.chats else "Чати Telegram…")
+        self.clear_chats.setVisible(bool(self.chats))
+        self.clear_chats.setAccessibleName("Прибрати Telegram з цього пошуку")
+
+    def reset_chats(self):
+        self.chats = []
+        self.chat_alerts = False
+        self.update_chats()
+
+    def pick(self):
+        catalog = self.connect_reader(self) if self.connect_reader else None
+        if catalog is None:
+            return
+        picker = Picker(self, catalog, self.chats, self.chat_alerts)
+        if picker.exec():
+            self.chats = sorted(picker.selection)
+            self.chat_alerts = picker.send.isChecked() and bool(self.chats)
+            self.update_chats()
+        picker.deleteLater()
 
     def field(self, box, title, value, hint):
         field = QLineEdit(value)
@@ -128,6 +156,8 @@ class SearchForm(QWidget):
                 self.budget.text(),
                 [key for key, check in self.sources.items() if check.isChecked()],
                 self.interval.value(),
+                self.chats,
+                self.chat_alerts,
             )
         except ValueError as error:
             self.message.setText(str(error))
@@ -142,7 +172,7 @@ class SearchDialog(QDialog):
         self.setWindowTitle("tiltPing")
         box = QVBoxLayout(self)
         box.setContentsMargins(24, 24, 24, 24)
-        self.form = SearchForm(cfg, self.reject)
+        self.form = SearchForm(cfg, self.reject, parent.connect_reader)
         self.form.saved.connect(self.save)
         box.addWidget(self.form)
 
@@ -179,7 +209,7 @@ class PairDialog(QDialog):
         box.addLayout(line(code, button("Копіювати", lambda: (code.selectAll(), code.copy()))))
         box.addWidget(
             label(
-                "3. Натисни «Підключити». Збіги з усіх пошуків надходитимуть у цей чат. Токен зберігається лише в пам’яті до виходу.",
+                "3. Натисни «Підключити». Збіги із сайтів надходитимуть у цей чат. Сповіщення про дописи вмикай окремо для кожного пошуку. Токен діє у програмі до виходу.",
                 "muted",
             )
         )

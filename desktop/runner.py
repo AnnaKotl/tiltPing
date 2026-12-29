@@ -66,13 +66,24 @@ class Delivery:
         self.pending = None
         self.after = 0
 
+    def enqueue_chats(self, ident, messages):
+        self.queue.extend((ident, message) for message in messages)
+
+    def clear_chats(self, ident=None):
+        self.queue = [
+            msg for msg in self.queue if isinstance(msg, str) or (ident is not None and msg[0] != ident)
+        ]
+
     def tick(self):
         sent = None
         if self.pending and self.pending.done():
             sent = self.pending.result() is True
             self.pending = None
         if self.account and self.queue and not self.pending and monotonic() >= self.after:
-            self.pending = background(self.send, self.account, self.queue.pop(0))
+            entry = self.queue.pop(0)
+            self.pending = background(
+                self.send, self.account, entry if isinstance(entry, str) else entry[1]
+            )
             self.after = monotonic() + 2
         return sent
 

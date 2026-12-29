@@ -21,7 +21,9 @@ def main():
 
     app = QApplication([sys.argv[0]])
     app.setApplicationName("tiltPing")
-    app.setStyle("Fusion")
+    from desktop.ui import DesktopStyle
+
+    app.setStyle(DesktopStyle())
     app.setPalette(app.style().standardPalette())
     smoke = "--smoke-test" in sys.argv
     temp = tempfile.TemporaryDirectory() if smoke else None
@@ -42,7 +44,12 @@ def main():
         return 1
     try:
         window = Window(db, QSettings(str(folder / "appearance.ini"), QSettings.IniFormat))
+        app.aboutToQuit.connect(window.disconnect_reader)
         if smoke:
+            from desktop.chat_dialogs import qr_image
+
+            if qr_image("tg://login?token=synthetic").isNull():
+                return 1
             window.timer.stop()
             ident = core.save(db, core.criteria("TX16S", "", "", "8500", ["olx"], 3))
             core.toggle(db, ident)

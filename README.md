@@ -1,14 +1,14 @@
 # tiltPing
 
-**Watch OLX and Prom from your computer. Open the deal on your phone.**
+**Watch OLX, Prom and selected Telegram chats from one window.**
 
-A seller drops a price from **9 500 грн to 7 500 грн**. tiltPing remembers the previous price, records the change and, if you connect your own Telegram bot, sends a link straight to the listing.
+Set a budget and tell tiltPing what to look for. When a seller drops a price from **9 500 грн to 7 500 грн**, see both prices side by side. Pair a personal bot if you want a link on your phone while you're away.
 
-[Run on your computer](SETUP.md#desktop) · [Connect Telegram](SETUP.md#phone-alerts) · [Host a shared bot](SETUP.md#hosted-beta) · [Bot commands](OPERATIONS.md)
+[Run on your computer](SETUP.md#desktop) · [Choose Telegram chats](SETUP.md#telegram-chats) · [Phone alerts](SETUP.md#phone-alerts) · [Host a shared bot](SETUP.md#hosted-beta) · [Bot commands](OPERATIONS.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="desktop/preview-dark.png">
-  <img src="desktop/preview-light.png" alt="tiltPing Desktop in Ukrainian. The Changes tab shows new listings and price drops from OLX and Prom." width="1090">
+  <img src="desktop/preview-light.png" alt="tiltPing Desktop in Ukrainian. The Changes tab shows new listings and price drops from Telegram, OLX and Prom." width="1090">
 </picture>
 
 *Desktop with sample listings. Prices within the selected budget are highlighted.*
@@ -21,19 +21,29 @@ A seller drops a price from **9 500 грн to 7 500 грн**. tiltPing remembers
 | Where you work | A Ukrainian desktop app | A private Telegram chat |
 | When it checks | While the app is open and the computer is awake and online | On the server schedule, even with your computer off |
 | What you need | The app. Telegram is optional | An approved invite, or your own deployment and bot token |
-| Where searches live | Your local SQLite database | The operator's persistent database |
+| Where searches live | Local SQLite for searches and marketplace history. Telegram posts stay in memory | The operator's persistent database |
 
-Both editions use the same marketplace parsers and matching rules. Each installation has its own searches and history. Desktop has no account, hosted backend or subscription. It contacts marketplaces directly.
+Both editions use the same marketplace parsers and matching rules. Each installation has its own searches and history. Desktop talks directly to the sites you choose. It runs without a tiltPing account, hosting or a subscription. Only chat search needs a Telegram user session.
 
 ## First search
 
 1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
-2. Pick OLX, Prom or both. Set the interval and click **Почати пошук**. The first successful scan fills **Знайдено** without sending alerts.
-3. Look in **Зміни** for new matches and price drops. Double-click a row to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
+2. Pick OLX, Prom, **Чати Telegram…** or any combination. Set the interval and click **Почати пошук**. The first successful scan fills **Знайдено** without sending alerts.
+3. Look in **Зміни** for new matches and price drops. Double-click a linked result to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
 
-**Going out?** [Pair a personal bot](SETUP.md#phone-alerts), send a test, then minimize the window. Leave the computer awake. Closing the app stops the checks. Your history stays on the computer.
+**Going out?** [Pair a personal bot](SETUP.md#phone-alerts), send a test, then minimize the window. Leave the computer awake. Closing the app stops the checks. Web history stays on the computer. Chat results disappear when you sign out or quit.
 
-Desktop checks the first page of each query. The minimum interval is **3 minutes for OLX** or **10 minutes with Prom**. Short-lived listings can disappear between checks. A newly seen listing may have moved up from another page.
+Desktop checks the first page of each marketplace query and up to 100 recent messages per selected chat. The minimum interval is **3 minutes for OLX or Telegram** and **10 minutes with Prom**. Short-lived listings can disappear between checks. A newly seen listing may have moved up from another page.
+
+## Pick the chats for each search
+
+Keep camera deals in one search and second-hand books in another. Open **Чати Telegram…**, [sign in with your own Telegram API credentials and QR code](SETUP.md#telegram-chats), then select a folder or individual channels and groups. A folder selects its current chats. Future additions need your approval.
+
+<img src="desktop/preview-chats.png" width="500" alt="Telegram picker showing a sample folder, two selected chats and an optional phone alert setting.">
+
+The reader uses a full Telegram account session. tiltPing requests message history only for the chosen chats. The session and matches live in memory, so you sign in again on each launch. Your search terms and account-specific chat hashes stay on this computer.
+
+**Phone alerts are separate.** You can search chats without a bot or get marketplace alerts without signing in to read chats. To forward a chat match, opt in for that search and pair your bot from the same Telegram account. The alert shows the price and a link when available. Post text stays out of the alert.
 
 ## Build from source
 
@@ -42,7 +52,7 @@ Use Python 3.13 and a clean virtual environment. On Windows, `Start-Windows.cmd`
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --only-binary=:all: -r desktop/requirements.txt
+python -m pip install --only-binary=:all: --no-binary=pyaes -r desktop/requirements.txt
 python desktop_app.py
 ```
 

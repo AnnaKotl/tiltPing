@@ -14,7 +14,8 @@ import searches
 import sites
 import subscriptions
 
-SOURCES = {"olx": "OLX", "prom": "Prom"}
+WEB = {"olx": "OLX", "prom": "Prom"}
+SOURCES = {**WEB, "tg": "Telegram"}
 
 
 def data_dir():
@@ -27,13 +28,15 @@ def data_dir():
     return root / "tiltPing Desktop"
 
 
-def criteria(terms, require, exclude, budget, sources, minutes):
+def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_alerts=False):
     words = searches.words(terms)
     if len(words) > 2:
         raise ValueError("Для одного пошуку можна вказати до двох основних фраз.")
-    if not sources or set(sources) - SOURCES.keys():
-        raise ValueError("Вибери OLX, Prom або обидва сайти.")
-    minimum = max(monitor.INTERVAL[s] for s in sources) // 60
+    if (not sources and not chats) or set(sources) - WEB.keys():
+        raise ValueError("Вибери сайт або чати Telegram.")
+    if not all(re.fullmatch("[0-9a-f]{64}", peer) for peer in chats):
+        raise ValueError("Заново вибери чати Telegram.")
+    minimum = max((monitor.INTERVAL[s] for s in sources), default=180) // 60
     if not minimum <= minutes <= 10080:
         raise ValueError(f"Вибери інтервал від {minimum} хвилин до тижня.")
     rule = {
@@ -45,16 +48,21 @@ def criteria(terms, require, exclude, budget, sources, minutes):
         "exclude": searches.words(exclude) if exclude.strip() else [],
         "budget_uah": searches.budget(budget) if budget.strip() else None,
     }
-    if not list(subscriptions.pages(rule)):
+    if chats:
+        rule["chats"] = sorted(set(chats))
+        rule["chat_alerts"] = bool(chat_alerts)
+    if sources and not list(subscriptions.pages(rule)):
         raise ValueError("Введи назву товару.")
     return rule
 
 
 def valid_link(site, url):
+    if site == "tg":
+        return bool(re.fullmatch(r"https://t\.me/c/[1-9][0-9]{0,18}/[1-9][0-9]{0,10}", url))
     try:
         parts = urlsplit(url)
         return (
-            site in SOURCES
+            site in WEB
             and parts.scheme == "https"
             and parts.netloc == urlsplit(sites.SITES[site][0]).netloc
             and not parts.query
@@ -87,6 +95,9 @@ def database(path):
           key TEXT, title TEXT, url TEXT, price INTEGER, previous INTEGER, stamp INTEGER);
         CREATE INDEX IF NOT EXISTS event_order ON events(watch,id);
     """)
+    from desktop.telegram_scan import setup
+
+    setup(db)
     return db
 
 
@@ -96,6 +107,10 @@ def save(db, cfg, ident=None):
         if ident is None:
             return db.execute("INSERT INTO watches(cfg) VALUES(?)", (raw,)).lastrowid
         old = json.loads(db.execute("SELECT cfg FROM watches WHERE id=?", (ident,)).fetchone()[0])
+        if any(old.get(k) != cfg.get(k) for k in ("any", "require", "exclude", "chats")):
+            from desktop.telegram_scan import forget
+
+            forget(db, ident)
         if any(old[k] != cfg[k] for k in ("any", "require", "exclude", "sources")):
             db.execute("DELETE FROM ready WHERE watch=?", (ident,))
             db.execute("DELETE FROM listings WHERE watch=?", (ident,))
@@ -114,7 +129,8 @@ def plan(db, now):
     requests = {}
     for row in db.execute("SELECT * FROM watches WHERE active=1 AND due<=? ORDER BY due,id", (now,)):
         pages = tuple(dict.fromkeys(subscriptions.pages(json.loads(row["cfg"]))))
-        requests[row["id"], row["rev"]] = pages
+        if pages:
+            requests[row["id"], row["rev"]] = pages
     return requests
 
 

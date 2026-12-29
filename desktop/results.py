@@ -34,7 +34,7 @@ class Results(QTableWidget):
         header = self.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        self.setColumnWidth(2, 76)
+        self.setColumnWidth(2, 94)
         self.setColumnWidth(3, 115)
         self.cellActivated.connect(self.open_link)
 
@@ -45,7 +45,7 @@ class Results(QTableWidget):
         self.clearContents()
         self.setRowCount(len(rows))
         self.setHorizontalHeaderLabels(
-            ["Оголошення", "Ціна", "Сайт", "Зміна" if changes else "Останній збіг"]
+            ["Оголошення", "Ціна", "Джерело", "Зміна" if changes else "Останній збіг"]
         )
         index = 0
         mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
@@ -58,7 +58,7 @@ class Results(QTableWidget):
                 if changes
                 else ""
             )
-            notes = " · ".join(monitor.match_notes(cfg, item))
+            notes = item.title if site == "tg" else " · ".join(monitor.match_notes(cfg, item))
             budget = cfg["budget_uah"]
             good = (
                 budget

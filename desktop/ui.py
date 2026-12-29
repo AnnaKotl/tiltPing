@@ -2,9 +2,18 @@
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolTip
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QProxyStyle,
+    QPushButton,
+    QStyle,
+    QToolTip,
+)
 
 PATHS = {
+    "check": "M5 12l5 5L19 7",
+    "down": "M6 9l6 6 6-6",
     "plus": "M5 12h14M12 5v14",
     "edit": "M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4",
     "trash": "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
@@ -27,6 +36,28 @@ def icon(name, color):
     )
     pixmap.loadFromData(svg.encode(), "SVG")
     return QIcon(pixmap)
+
+
+class DesktopStyle(QProxyStyle):
+    def __init__(self):
+        super().__init__("Fusion")
+        self.check = icon("check", "#ffffff")
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        if (
+            element in (QStyle.PE_IndicatorCheckBox, QStyle.PE_IndicatorItemViewItemCheck)
+            and option.state & QStyle.State_On
+        ):
+            from PySide6.QtGui import QColor
+
+            painter.save()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor("#2765ae"))
+            painter.drawRoundedRect(option.rect, 3, 3)
+            self.check.paint(painter, option.rect)
+            painter.restore()
+            return
+        super().drawPrimitive(element, option, painter, widget)
 
 
 class Action(QPushButton):
@@ -100,7 +131,7 @@ def stylesheet(dark):
     QLabel#heading {{font-size:25px; font-weight:700; letter-spacing:-0.6px;}}
     QLabel#muted {{font-size:13px; color:{muted};}}
     QLabel#warning {{color:{warning}; font-size:13px;}}
-    QPushButton,QLineEdit,QSpinBox {{background:{bg}; border:1px solid {border}; border-radius:7px; padding:8px;}}
+    QPushButton,QLineEdit,QSpinBox,QComboBox {{background:{bg}; border:1px solid {border}; border-radius:7px; padding:8px;}}
     QPushButton {{font-weight:600; padding:8px 14px;}}
     QPushButton#action {{background:transparent; padding:0; border-color:transparent; color:{ink};}}
     QPushButton:hover, QPushButton#action:hover {{background:{hover};}}
@@ -108,7 +139,7 @@ def stylesheet(dark):
     QPushButton#primary:hover {{background:{accent};}}
     QPushButton#primary:disabled, QPushButton:disabled {{background:{panel}; color:{muted}; border-color:{border};}}
     QPushButton:focus, QPushButton#primary:focus, QPushButton#action:focus, QLineEdit:focus, QSpinBox:focus,
-    QCheckBox:focus, QTabBar::tab:focus {{border:1px solid {focus};}}
+    QComboBox:focus,QCheckBox:focus, QTabBar::tab:focus {{border:1px solid {focus};}}
     QListWidget::item {{padding:12px 9px; border-radius:6px; margin-bottom:3px;}}
     QListWidget::item:selected {{background:{hover}; color:{ink};}}
     QListWidget::item:hover:!selected {{background:{bg};}}
@@ -117,6 +148,10 @@ def stylesheet(dark):
     QHeaderView::section {{padding:9px 6px; border-bottom:1px solid {border}; font-size:12px; color:{muted};}}
     QTabBar::tab {{padding:9px 10px; color:{muted}; border-bottom:2px solid transparent;}}
     QTabBar::tab:selected {{color:{ink}; border-bottom-color:{accent}; font-weight:600;}}
+    QComboBox QAbstractItemView {{color:{ink};background:{panel};selection-background-color:{hover};selection-color:{ink};}}
+    QComboBox::drop-down {{width:22px; border:0;}}
+    QComboBox::down-arrow {{image:none;}}
+    QCheckBox::indicator:unchecked, QListWidget::indicator:unchecked {{width:15px; height:15px; border:1px solid {muted}; border-radius:3px; background:{bg};}}
     QLineEdit,QSpinBox {{placeholder-text-color:{muted};}}
     QScrollBar:vertical {{background:{bg}; width:10px; border:0; margin:0;}}
     QScrollBar::handle:vertical {{background:{border}; min-height:32px; border-radius:4px;}}

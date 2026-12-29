@@ -242,5 +242,12 @@ class Local(unittest.TestCase):
             self.assertEqual(self.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
 
 
+def load_tests(loader, suite, pattern):
+    from desktop import chat_checks
+
+    suite.addTests(loader.loadTestsFromModule(chat_checks))
+    return suite
+
+
 if __name__ == "__main__":
     unittest.main()
