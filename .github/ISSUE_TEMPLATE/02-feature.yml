@@ -1,0 +1,29 @@
+name: Feature request
+description: Describe a task you want to accomplish or a workflow to improve.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Ukrainian are welcome. Please use invented examples.
+        This issue is public. Keep credentials, chat details and personal searches private.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Which part of tiltPing do you use and where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a useful result look like?
+      placeholder: I would like to compare two saved listings side by side before opening them.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today?
+      description: Optional. Mention any workaround, privacy concerns or constraints.

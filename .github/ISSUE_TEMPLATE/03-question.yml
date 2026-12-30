@@ -1,0 +1,23 @@
+name: Question
+description: Ask about setup, searches, notifications or expected behavior.
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [Setup](https://github.com/AnnaKotl/tiltPing/blob/main/SETUP.md) first. English and Ukrainian are welcome.
+        This question is public. Use fictional examples. Omit tokens, sessions, QR codes, logs and personal data.
+        For suspected vulnerabilities, [use the private form](https://github.com/AnnaKotl/tiltPing/security/advisories/new).
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Mention Desktop, the hosted bot or the standalone monitor. Include your OS and version if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Optional. Link to any instructions that were unclear.

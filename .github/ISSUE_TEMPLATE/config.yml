@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/AnnaKotl/tiltPing/security/advisories/new
+    about: Use this private form for exposed data, account access or security flaws.
+  - name: Setup and troubleshooting
+    url: https://github.com/AnnaKotl/tiltPing/blob/main/SETUP.md
+    about: Check installation, local data, Telegram connections and hosted setup.

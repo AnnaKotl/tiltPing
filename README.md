@@ -72,6 +72,13 @@ The reader uses a full Telegram account session. tiltPing requests message histo
 
 **Phone alerts are separate.** You can search chats without a bot or get marketplace alerts without signing in to read chats. To forward a chat match, opt in for that search and pair your bot from the same Telegram account. The alert shows the price and a link when available. Post text stays out of the alert.
 
+## Contribute
+
+[Report a bug](https://github.com/AnnaKotl/tiltPing/issues/new?template=01-bug.yml) · [Suggest a feature](https://github.com/AnnaKotl/tiltPing/issues/new?template=02-feature.yml) · [Ask a question](https://github.com/AnnaKotl/tiltPing/issues/new?template=03-question.yml) · [Send a pull request](CONTRIBUTING.md)
+
+English and Ukrainian are welcome. Use fictional examples in public.
+[Report vulnerabilities privately](SECURITY.md) and follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## License and downloads
 
 The original software and technical documentation are licensed under

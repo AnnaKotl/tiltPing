@@ -7,6 +7,10 @@ watch.local.*
 *.local.json
 *.pem
 *.key
+*.p12
+*.pfx
+*.keystore
+*.mobileprovision
 *.session*
 *.sqlite*
 *.db*

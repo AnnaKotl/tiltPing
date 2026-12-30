@@ -1,0 +1,67 @@
+name: Bug report
+description: Explain what went wrong and how to reproduce it.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Use made-up listings and chats. English and Ukrainian are welcome.
+        If private data or account access is at risk, [report it privately](https://github.com/AnnaKotl/tiltPing/security/advisories/new).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did this happen?
+      options:
+        - Desktop
+        - Hosted bot
+        - Standalone monitor or local reader
+        - Installation or packaging
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Include the release tag or short commit ID if known. Otherwise enter unknown.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and installation method
+      placeholder: Windows 11 x64, started from source with Python 3.13
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the source, such as OLX or Prom, and use a fictional search.
+      placeholder: |
+        1. Create a search for Example Camera with a 5,000 UAH budget.
+        2. Pause the search.
+        3. Click Check now.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Mention how often it happens. Summarize errors without pasting logs.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed credentials, QR codes, sessions, personal searches, messages and identifying details from the report and attachments.
+          required: true

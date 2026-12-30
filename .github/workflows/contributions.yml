@@ -1,0 +1,67 @@
+name: Contribution checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shared:
+    name: Python, scheduler and shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Reject changed files covered by ignore rules
+        shell: bash
+        run: |
+          git diff --diff-filter=ACMRT --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"
+          status=0
+          git check-ignore --no-index -z --stdin < "$RUNNER_TEMP/paths" > /dev/null || status=$?
+          if [ "$status" = 0 ]; then
+            echo "::error::Remove ignored files from the change. Check for private data and generated files."
+            exit 1
+          fi
+          test "$status" = 1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --disable-pip-version-check -r requirements.txt ruff==0.17.8
+      - run: python -m pip check
+      - run: python -m ruff check --isolated --select E9,F .
+      - run: python -B -m unittest -q
+      - run: node scheduler/test.mjs
+      - run: sh -n start.sh && bash -n .github/railway.sh
+
+  desktop:
+    name: Desktop and packaging checks
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --require-hashes -r desktop/bootstrap.txt
+      - run: >-
+          python -m pip install --require-hashes --no-build-isolation
+          --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
+      - run: python -m pip check
+      - run: python -m desktop.checks -q
+      - run: python -m unittest -q desktop.distribution_checks
+      - run: python desktop_app.py --smoke-test
