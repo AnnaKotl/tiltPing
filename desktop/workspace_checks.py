@@ -318,3 +318,49 @@ class Workspace(unittest.TestCase):
         w.refresh.click()
         self.assertTrue(w.chats.manual)
         self.assertFalse(w.runner.manual)
+
+    def test_product_search_examples(self):
+        examples = [
+            (
+                "iPhone 16 Pro",
+                "256 GB, 256 ГБ",
+                "Pro Max, чохол, case",
+                "Apple iPhone 16 Pro 256ГБ",
+                "iPhone 16 Pro Max 256 GB",
+                "iPhone 16 Pro 128 GB",
+            ),
+            (
+                "MacBook Pro",
+                "M1 Pro",
+                "запчастини, for parts",
+                "MacBook Pro 14 M1 Pro",
+                "MacBook Pro M1 Pro for parts",
+                "MacBook Pro M2",
+            ),
+            (
+                "Nike Vomero 5",
+                "EU 39, 39 розмір",
+                "репліка, replica",
+                "Nike Vomero 5 EU39",
+                "Nike Vomero 5 39 розмір репліка",
+                "Nike Vomero 5 EU 40",
+            ),
+            (
+                "TX16S",
+                "MK3, MK III",
+                "чохол, ремкомплект",
+                "RadioMaster TX 16 S MK III",
+                "Чохол TX16S MK3",
+                "TX16S MK2",
+            ),
+        ]
+        for name, terms, excluded, match, skip, wrong in examples:
+            with self.subTest(name=name):
+                cfg = core.criteria(name, terms, excluded, "", ["olx", "prom"], 15)
+                ident = core.save(self.db, cfg)
+                token = (ident, 0)
+                pages = core.plan(self.db, 0)[token]
+                self.assertEqual({site for site, _ in pages}, {"olx", "prom"})
+                items = [offer(str(i), 5000, title) for i, title in enumerate((match, skip, wrong))]
+                core.apply(self.db, token, {next(p for p in pages if p[0] == "olx"): items}, 10)
+                self.assertEqual([row["title"] for row in history.rows(self.db, ident, False)], [match])

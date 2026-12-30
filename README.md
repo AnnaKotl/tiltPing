@@ -2,7 +2,7 @@
 
 **Watch OLX, Prom and selected Telegram chats from one window.**
 
-Set a budget and tell tiltPing what to look for. When a seller drops a price from **9 500 грн to 7 500 грн**, see the previous price and the percentage saved. Pair a personal bot if you want a link on your phone while you're away.
+Track a phone, a laptop, a pair of sneakers or FPV gear by name. Set a budget, compare price changes and save promising listings. Pair a personal Telegram bot to get new matches and price drops on your phone.
 
 [Run on your computer](SETUP.md#desktop) · [Choose Telegram chats](SETUP.md#telegram-chats) · [Phone alerts](SETUP.md#phone-alerts) · [Host a shared bot](SETUP.md#hosted-beta) · [Bot commands](OPERATIONS.md)
 
@@ -11,7 +11,7 @@ Set a budget and tell tiltPing what to look for. When a seller drops a price fro
   <img src="desktop/preview-light.png" alt="Sample camera listings with favorites, price changes and a possible repeat in tiltPing Desktop." width="1090">
 </picture>
 
-*Desktop with sample listings. Prices within the selected budget are highlighted.*
+*Desktop in English with sample listings. Highlighted prices are within budget. [Dark theme](desktop/preview-dark.png) · [Light theme](desktop/preview-light.png)*
 
 ## Choose where searches run
 
@@ -38,9 +38,19 @@ A mixed search keeps checking the sites when you sign out of Telegram. Account l
 
 ## First search
 
-1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, expand **Keyword filters** and exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
-2. Pick OLX, Prom, **Чати Telegram…** or any combination. Set the interval and click **Почати пошук**. The first successful scan fills **Знайдено** without sending alerts.
-3. Look in **Changes / Зміни** for new matches, price drops and increases. Double-click a linked result to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
+1. [Open Desktop](SETUP.md#desktop). For English, use the sliders at the bottom left and select **Мова → English → Застосувати**.
+2. Enter a product name. Expand **Keyword filters** to narrow the results. Try one row per search.
+
+   | Product name | Additional terms | Exclude |
+   | --- | --- | --- |
+   | `iPhone 16 Pro` | `256 GB, 256 ГБ` | `Pro Max, чохол, case` |
+   | `MacBook Pro` | `M1 Pro` | `запчастини, for parts` |
+   | `Nike Vomero 5` | `EU 39, 39 розмір` | `репліка, replica` |
+   | `TX16S` | `MK3, MK III` | `чохол, ремкомплект` |
+
+   Each comma separates alternatives. One main phrase and one additional term (if provided) must match. Any exclusion skips the listing. Keywords match text in marketplace titles or Telegram posts and captions. Verify specifications and sizes with the seller.
+3. Pick OLX, Prom, **Telegram chats…** or a combination. Choose an interval and click **Start search**. The first successful scan fills **Matches** silently.
+4. Open **Changes** for new matches, price drops and increases. Double-click a result to open it or press **⌘C** / **Ctrl+C** to copy its link.
 
 **Check now.** Click ↻ beside the search name for a one-off check. A paused search stays paused.
 
@@ -48,15 +58,13 @@ A mixed search keeps checking the sites when you sign out of Telegram. Account l
 
 **Make it yours.** Open the sliders in the lower left to switch language and theme. Press **F1** for help. **Share** copies [this repository](https://github.com/AnnaKotl/tiltPing) without any search data. [Author on LinkedIn](https://www.linkedin.com/in/ankotliar/).
 
-These controls are in the Desktop source tree. The v0.6.1 packages predate this update.
-
 **Going out?** [Pair a personal bot](SETUP.md#phone-alerts), send a test, then minimize the window. Leave the computer awake. Closing the app stops the checks. Web history stays on the computer. Chat results disappear when you sign out or quit.
 
 Desktop checks the first page of each marketplace query and up to 100 recent messages per selected chat. The minimum interval is **3 minutes for OLX or Telegram** and **10 minutes with Prom**. Short-lived listings can disappear between checks. A newly seen listing may have moved up from another page.
 
 ## Pick the chats for each search
 
-Keep camera deals in one search and second-hand books in another. Open **Чати Telegram…**, [sign in with your own Telegram API credentials and QR code](SETUP.md#telegram-chats), then select a folder or individual channels and groups. A folder selects its current chats. Future additions need your approval.
+Keep camera deals in one search and second-hand books in another. Open **Telegram chats…**, [sign in with your own Telegram API credentials and QR code](SETUP.md#telegram-chats), then select a folder or individual channels and groups. A folder selects its current chats. Future additions need your approval.
 
 <img src="desktop/preview-chats.png" width="500" alt="Telegram picker showing a sample folder, two selected chats and an optional phone alert setting.">
 
