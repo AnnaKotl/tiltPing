@@ -137,6 +137,8 @@ class Workspace(unittest.TestCase):
             win.export()
         data = list(csv.reader(io.StringIO(dest.read_text(encoding="utf-8-sig"))))
         self.assertEqual(len(data), 111)
+        self.assertTrue(data[0][4].endswith("(UTC)"))
+        self.assertEqual(data[1][4], "1970-01-01T00:05:00+00:00")
         self.assertEqual(data[1][0], "'=Camera, +1")
         for prefix in ("+", "-", "@", "="):
             self.assertEqual(history.safe_title("\t" + prefix + "test"), "'" + prefix + "test")

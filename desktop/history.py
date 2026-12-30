@@ -1,7 +1,7 @@
 """Read-only projections. Only the persistent marketplace tables can be exported."""
 
 import csv
-from datetime import datetime
+from datetime import UTC, datetime
 
 import monitor
 from desktop import core, marks
@@ -88,7 +88,7 @@ def export_csv(stream, db, ident, changes, filter_by="all"):
             t("Ціна, грн"),
             t("Було, грн"),
             t("Джерело"),
-            t("Час зміни" if changes else "Останній збіг"),
+            t("Час зміни" if changes else "Останній збіг") + " (UTC)",
             t("Посилання"),
         ]
     )
@@ -102,7 +102,7 @@ def export_csv(stream, db, ident, changes, filter_by="all"):
                 row["price"],
                 row["previous"],
                 core.WEB[site],
-                datetime.fromtimestamp(row["stamp"]).astimezone().isoformat(),
+                datetime.fromtimestamp(row["stamp"], UTC).isoformat(),
                 row["url"],
             ]
         )

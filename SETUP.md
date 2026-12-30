@@ -55,7 +55,7 @@ A possible repeat is a different ID with identical text after normalization of c
 
 The thin green down arrow and red up arrow compare the price with the previous known amount for that ID. The chart shows the minimum, median and count within budget across all saved matches, including repeats and closed listings. Unknown and recognized multi-product prices are excluded. This is a summary of asking prices.
 
-Export writes a UTF-8 CSV of the current tab and filter, including rows beyond the first 100. Only validated OLX and Prom links are included. Formula-like titles are prefixed with an apostrophe. No Telegram rows, credentials or private labels are exported. Treat the file as private.
+Export writes a UTF-8 CSV of the current tab and filter, including rows beyond the first 100. CSV timestamps use ISO 8601 in UTC. Desktop shows local time. Only validated OLX and Prom links are included. Formula-like titles are prefixed with an apostrophe. No Telegram rows, credentials or private labels are exported. Treat the file as private.
 
 ### Telegram chats
 
