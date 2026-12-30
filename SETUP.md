@@ -13,6 +13,12 @@ Choose one route. Desktop runs on your computer without a hosting account. It do
 
 The packages are development builds without publisher signing or Apple notarization. Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
 
+### Desktop preferences
+
+Open the sliders at the bottom left. Choose **Мова → English** or **Language → Українська** and a dark or light theme. The selection is saved locally in `appearance.ini`. Language affects Desktop and newly composed personal bot alerts. Listing text, marketplace locale, currency and the hosted bot stay unchanged. To add a locale, supply a catalog alongside `desktop/english.py`, register it in `desktop/i18n.py` and run the Desktop checks.
+
+Use **⌘N / Ctrl+N** to create a search and **F1** for help, GitHub and LinkedIn. Share copies only the repository URL. The keyword filters can be expanded when creating or editing a search.
+
 ### Desktop privacy
 
 **Without Telegram.** Start the app and choose OLX or Prom. There is no Telegram login, API key or bot requirement. On a mixed search, signing out stops the chat checks and clears chat matches. Scheduled marketplace checks and an independently paired bot continue. A chat-only search waits for sign-in. Copying or opening a link is a separate action.
@@ -28,9 +34,28 @@ The packages are development builds without publisher signing or Apple notarizat
 - Enter one or two phrases separated by commas. A title, message or caption must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a result matching any excluded term.
 - Budgets highlight prices in UAH. Over-budget and unpriced items remain visible and can trigger alerts. A recognized multi-product offer cannot trigger a price drop.
 - Choose 3–10,080 minutes for Telegram or OLX and 10–10,080 minutes with Prom. The marketplace and chat queues run independently. Searches due together share page and chat reads. The interval starts after the check finishes.
-- A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches and price drops. Older entries can be unavailable now.
+- A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches, price drops and increases. Increases are silent. Older entries can be unavailable now.
 - Use **+** for another search. Pause and resume it independently. Editing keywords resets both baselines. Changing the site list resets web results. Changing chat selection clears that search's Telegram matches and changes. Web event history survives edits. Deleting a search removes its local history after confirmation.
+- **↻ Check now / Перевірити зараз** or the system Refresh shortcut queues the selected search once. It uses the usual rate limits, current session, first-scan rules and alert preferences. A busy search cannot be queued twice. Active searches count the next interval from completion. A paused search stays paused. Requests can wait for a running batch.
 - Minimize to keep checking. Quitting, sleeping or shutting down stops checks. Reopen manually after a restart. Due searches run once on wake or launch. Failed pages retain their last results and retry at the next interval. There is no catch-up for listings that disappeared while offline.
+
+### Listing controls
+
+Select a result or a change. Click a control again to undo it. The dropdown filters both tabs, whose counts show totals before filtering.
+
+| Control | Effect within this search |
+| --- | --- |
+| Eye | Pin in Matches and find under Watching. All matching listings already have price tracking. |
+| Star | Add to Favorites. |
+| Chat | Mark as Contacted. This sends nothing to the seller. |
+| Minus / cross | Mark as Not interested or Closed. Hide from Active and stop future alerts for that ID. These are personal labels. |
+| Crossed-out bell | Hide and mute this title and repeats. To reverse, filter by Muted, select a match and click the bell again. Previously queued alerts may still arrive. |
+
+A possible repeat is a different ID with identical text after normalization of case, whitespace and Unicode, within the same marketplace or Telegram chat. Chat matching uses the full post or caption. Different sellers can use the same title. Edited text can evade the rule. A repeat label alone never suppresses an alert. Web labels are local to the search and survive restarts. Chat labels live in memory and clear with chat results.
+
+The thin green down arrow and red up arrow compare the price with the previous known amount for that ID. The chart shows the minimum, median and count within budget across all saved matches, including repeats and closed listings. Unknown and recognized multi-product prices are excluded. This is a summary of asking prices.
+
+Export writes a UTF-8 CSV of the current tab and filter, including rows beyond the first 100. Only validated OLX and Prom links are included. Formula-like titles are prefixed with an apostrophe. No Telegram rows, credentials or private labels are exported. Treat the file as private.
 
 ### Telegram chats
 
@@ -39,7 +64,7 @@ This optional Desktop reader connects directly to Telegram. It runs on the compu
 1. Get your own **API ID** and **API Hash** under [my.telegram.org](https://my.telegram.org) → **API development tools**. See [Telegram's registration guide](https://core.telegram.org/api/obtaining_api_id). Keep the hash private.
 2. Click **Чати Telegram…** on the search form or **Увійти в Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
 3. Choose a folder and click **Вибрати папку** or check individual channels and groups. Filter by name to select only visible rows. Selections accumulate across folders. Review **Вибрані чати**, click **Застосувати**, then save the search. Uncheck OLX and Prom to search Telegram alone.
-4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks add new matches and lower prices on the same post to **Зміни**. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
+4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks record new matches and price changes on the same post in **Зміни**. Only new matches and drops can trigger alerts. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
 5. Click **Вийти з акаунта** to stop the reader and clear chat results. Website checks and the bot connection are independent. On the next launch, sign in again to resume saved chats. To refresh folder membership, sign out and back in, reselect and save.
 
 **What the reader can see.** QR authorization creates a full user session. Telegram has no per-folder login scope. Listing dialogs returns metadata and message previews, including for personal conversations. The app keeps a picker of eligible channels and groups. Private one-to-one chats, bots, departed groups and chats flagged as protected, restricted, fake or scam are excluded. Folder filters use the dialog snapshot at login and may differ from the Telegram app. Joining another chat never expands a saved search automatically.

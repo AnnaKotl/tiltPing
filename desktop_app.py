@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from desktop import core, network
+from desktop.i18n import t
 
 
 def main():
@@ -30,20 +31,24 @@ def main():
     folder = Path(temp.name) if smoke else core.data_dir()
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        settings = QSettings(str(folder / "appearance.ini"), QSettings.IniFormat)
+        from desktop.i18n import set_language
+
+        set_language(settings.value("language", "uk"))
         lock = QLockFile(str(folder / "instance.lock"))
         lock.setStaleLockTime(0)
         if not lock.tryLock(0):
             QMessageBox.information(
-                None, "tiltPing", "Перевір, чи tiltPing уже відкрито та чи доступна папка даних."
+                None, "tiltPing", t("Перевір, чи tiltPing уже відкрито та чи доступна папка даних.")
             )
             return 1
         db = core.database(folder / "searches.sqlite3")
     except (OSError, sqlite3.Error):
         if not smoke:
-            QMessageBox.critical(None, "tiltPing", "Не вдалося відкрити локальну базу пошуків.")
+            QMessageBox.critical(None, "tiltPing", t("Не вдалося відкрити локальну базу пошуків."))
         return 1
     try:
-        window = Window(db, QSettings(str(folder / "appearance.ini"), QSettings.IniFormat))
+        window = Window(db, settings)
         app.aboutToQuit.connect(window.shutdown)
         if smoke:
             from desktop.chat_dialogs import qr_image

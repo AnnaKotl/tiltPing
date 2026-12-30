@@ -243,7 +243,9 @@ class Local(unittest.TestCase):
 
 
 def load_tests(loader, suite, pattern):
-    from desktop import chat_checks, privacy_checks
+    from desktop import chat_checks, privacy_checks, workspace_checks
+
+    suite.addTests(loader.loadTestsFromModule(workspace_checks))
 
     suite.addTests(loader.loadTestsFromModule(chat_checks))
     suite.addTests(loader.loadTestsFromModule(privacy_checks))

@@ -12,6 +12,7 @@ from telethon import TelegramClient, errors, functions, types, utils
 from telethon.sessions import MemorySession
 
 import sites
+from desktop.i18n import t
 
 
 @dataclass(frozen=True)
@@ -146,21 +147,21 @@ class Reader:
     async def _call(self, action, *args):
         try:
             if monotonic() < self.cooldown:
-                return Failure("Telegram обмежив частоту запитів. Спробуй пізніше.")
+                return Failure(t("Telegram обмежив частоту запитів. Спробуй пізніше."))
             return await asyncio.wait_for(action(*args), 120 if action == self.list_sources else 55)
         except errors.SessionPasswordNeededError:
             return "password"
         except errors.PasswordHashInvalidError:
-            return Failure("Неправильний пароль двоетапної перевірки.")
+            return Failure(t("Неправильний пароль двоетапної перевірки."))
         except errors.FloodWaitError as wait:
             self.cooldown = monotonic() + wait.seconds
-            return Failure(f"Telegram просить зачекати {wait.seconds} с.")
+            return Failure(t("Telegram просить зачекати {n} с.", n=wait.seconds))
         except errors.ApiIdInvalidError:
-            return Failure("Перевір API ID та API Hash.")
+            return Failure(t("Перевір API ID та API Hash."))
         except TimeoutError:
-            return Failure("Час очікування минув. Спробуй ще раз.")
+            return Failure(t("Час очікування минув. Спробуй ще раз."))
         except Exception:  # noqa: BLE001 -- keep RPC data off the UI and out of logs.
-            return Failure("Не вдалося підключитися. Перевір мережу й доступ до Telegram.")
+            return Failure(t("Не вдалося підключитися. Перевір мережу й доступ до Telegram."))
 
     async def start(self, api_id, api_hash):
         if not re.fullmatch("[1-9][0-9]{0,9}", api_id) or not re.fullmatch("[0-9a-fA-F]{32}", api_hash):

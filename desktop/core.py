@@ -13,6 +13,8 @@ import monitor
 import searches
 import sites
 import subscriptions
+from desktop import marks
+from desktop.i18n import t
 
 WEB = {"olx": "OLX", "prom": "Prom"}
 SOURCES = {**WEB, "tg": "Telegram"}
@@ -31,14 +33,14 @@ def data_dir():
 def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_alerts=False):
     words = searches.words(terms)
     if len(words) > 2:
-        raise ValueError("Для одного пошуку можна вказати до двох основних фраз.")
+        raise ValueError(t("Для одного пошуку можна вказати до двох основних фраз."))
     if (not sources and not chats) or set(sources) - WEB.keys():
-        raise ValueError("Вибери сайт або чати Telegram.")
+        raise ValueError(t("Вибери сайт або чати Telegram."))
     if not all(re.fullmatch("[0-9a-f]{64}", peer) for peer in chats):
-        raise ValueError("Заново вибери чати Telegram.")
+        raise ValueError(t("Заново вибери чати Telegram."))
     minimum = max((monitor.INTERVAL[s] for s in sources), default=180) // 60
     if not minimum <= minutes <= 10080:
-        raise ValueError(f"Вибери інтервал від {minimum} хвилин до тижня.")
+        raise ValueError(t("Вибери інтервал від {n} хвилин до тижня.", n=minimum))
     rule = {
         "name": ", ".join(words),
         "any": words,
@@ -52,7 +54,7 @@ def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_a
         rule["chats"] = sorted(set(chats))
         rule["chat_alerts"] = bool(chat_alerts)
     if sources and not list(subscriptions.pages(rule)):
-        raise ValueError("Введи назву товару.")
+        raise ValueError(t("Введи назву товару."))
     return rule
 
 
@@ -96,10 +98,12 @@ def database(path):
           id INTEGER PRIMARY KEY AUTOINCREMENT, watch INTEGER REFERENCES watches ON DELETE CASCADE,
           key TEXT, title TEXT, url TEXT, price INTEGER, previous INTEGER, stamp INTEGER);
         CREATE INDEX IF NOT EXISTS event_order ON events(watch,id);
+        CREATE INDEX IF NOT EXISTS price_history ON events(watch,key,id);
     """)
     from desktop.telegram_scan import setup
 
     setup(db)
+    marks.setup(db)
     return db
 
 
@@ -118,7 +122,7 @@ def save(db, cfg, ident=None):
     if set(cfg) - allowed or any(
         not re.fullmatch("[0-9a-f]{64}", token) for token in cfg.get("chats", ())
     ):
-        raise ValueError("Невідомі параметри пошуку.")
+        raise ValueError(t("Невідомі параметри пошуку."))
     raw = json.dumps(cfg, ensure_ascii=False)
     with db:
         if ident is None:
@@ -142,9 +146,23 @@ def toggle(db, ident):
         db.execute("UPDATE watches SET active=1-active,rev=rev+1,due=0 WHERE id=?", (ident,))
 
 
-def plan(db, now):
+def current(db, token, once):
+    # Pausing, editing or resuming changes the revision, including during a manual scan.
+    return db.execute(
+        "SELECT cfg FROM watches WHERE id=? AND rev=? AND (active=1 OR ?)", (*token, once)
+    ).fetchone()
+
+
+def plan(db, now, manual=()):
     requests = {}
-    for row in db.execute("SELECT * FROM watches WHERE active=1 AND due<=? ORDER BY due,id", (now,)):
+    query = (
+        "SELECT * FROM watches ORDER BY due,id"
+        if manual
+        else "SELECT * FROM watches WHERE active=1 AND due<=? ORDER BY due,id"
+    )
+    for row in db.execute(query, () if manual else (now,)):
+        if (not row["active"] or row["due"] > now) and (row["id"], row["rev"]) not in manual:
+            continue
         cfg = json.loads(row["cfg"])
         if not cfg.get("sources"):
             continue
@@ -154,9 +172,22 @@ def plan(db, now):
     return requests
 
 
-def apply(db, token, results, now):
+def prior(item, old, tracked):
+    if old and old[0] and tracked and item.price and old[0] != item.price:
+        return old[0]
+
+
+def notes(cfg, item):
+    for note in monitor.match_notes(cfg, item):
+        if note.startswith("Групове оголошення ·"):
+            yield t("Кілька товарів. Уточни ціну в описі.")
+        else:
+            yield t(note)
+
+
+def apply(db, token, results, now, *, once=False):
     ident, _rev = token
-    row = db.execute("SELECT cfg FROM watches WHERE id=? AND rev=? AND active=1", token).fetchone()
+    row = current(db, token, once)
     if not row:
         return []
     cfg = json.loads(row[0])
@@ -190,14 +221,16 @@ def apply(db, token, results, now):
                 "INSERT OR REPLACE INTO listings VALUES(?,?,?,?,?,?,?)",
                 (ident, key, item.title, item.url, item.price, tracked, now),
             )
-            if drop or (ready and not old):
-                previous = old[0] if drop else None
+            previous = prior(item, old, tracked)
+            marks.remember(db, ident, item.key, item.title)
+            if previous or (ready and not old):
                 db.execute(
                     """INSERT INTO events(watch,key,title,url,price,previous,stamp)
                               VALUES(?,?,?,?,?,?,?)""",
                     (ident, key, item.title, item.url, item.price, previous, now),
                 )
-                alerts.append((item, previous))
+                if (drop or not old) and not marks.silent(db, ident, item.key):
+                    alerts.append((item, previous))
         if report:
             report.append("Показано й попередні збіги.")
         db.execute(
@@ -208,7 +241,7 @@ def apply(db, token, results, now):
 
 
 def price(amount):
-    return f"{amount:,} грн".replace(",", " ") if amount else "Ціна невідома"
+    return f"{amount:,}".replace(",", " ") + t(" грн") if amount else t("Ціна невідома")
 
 
 def summaries(cfg, alerts):
@@ -222,18 +255,18 @@ def summaries(cfg, alerts):
     ]
     if not alerts:
         return
-    heading = f"<b>{escape(cfg['name'])}</b> · оновлень {len(alerts)}"
+    heading = f"<b>{escape(cfg['name'])}</b> · " + t("оновлень {n}", n=len(alerts))
     text = heading
     for item, previous in alerts:
-        cost = (price(previous) + " → " if previous else "Нове · ") + price(item.price)
-        note = " · ".join(monitor.match_notes(cfg, item))
+        cost = (price(previous) + " → " if previous else t("Нове · ")) + price(item.price)
+        note = " · ".join(notes(cfg, item))
         title = " ".join(item.title.split())[:160]
-        link = f'<a href="{escape(item.url)}">Відкрити на {SOURCES[item.key.split("/")[0]]} ↗</a>'
+        link = f'<a href="{escape(item.url)}">{t("Відкрити на")} {SOURCES[item.key.split("/")[0]]} ↗</a>'
         block = "\n".join(
             filter(None, (f"<b>{cost}</b>", f"<code>{escape(title)}</code>", escape(note[:120]), link))
         )
         if len(block) > 3200:
-            block = cost + "\n" + escape(title) + "\nДовге посилання доступне на ПК."
+            block = cost + "\n" + escape(title) + t("\nДовге посилання доступне на ПК.")
         if len(text) + len(block) > 3800:
             yield text
             text = heading

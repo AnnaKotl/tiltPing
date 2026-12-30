@@ -2,13 +2,13 @@
 
 **Watch OLX, Prom and selected Telegram chats from one window.**
 
-Set a budget and tell tiltPing what to look for. When a seller drops a price from **9 500 грн to 7 500 грн**, see both prices side by side. Pair a personal bot if you want a link on your phone while you're away.
+Set a budget and tell tiltPing what to look for. When a seller drops a price from **9 500 грн to 7 500 грн**, see the previous price and the percentage saved. Pair a personal bot if you want a link on your phone while you're away.
 
 [Run on your computer](SETUP.md#desktop) · [Choose Telegram chats](SETUP.md#telegram-chats) · [Phone alerts](SETUP.md#phone-alerts) · [Host a shared bot](SETUP.md#hosted-beta) · [Bot commands](OPERATIONS.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="desktop/preview-dark.png">
-  <img src="desktop/preview-light.png" alt="tiltPing Desktop in Ukrainian. The Changes tab shows new listings and price drops from Telegram, OLX and Prom." width="1090">
+  <img src="desktop/preview-light.png" alt="Sample camera listings with favorites, price changes and a possible repeat in tiltPing Desktop." width="1090">
 </picture>
 
 *Desktop with sample listings. Prices within the selected budget are highlighted.*
@@ -18,7 +18,7 @@ Set a budget and tell tiltPing what to look for. When a seller drops a price fro
 | | Desktop | Hosted bot |
 | --- | --- | --- |
 | Who runs it | You, on Windows or macOS | A bot operator, on their server |
-| Where you work | A Ukrainian desktop app | A private Telegram chat |
+| Where you work | Desktop in Ukrainian or English | A private Telegram chat |
 | When it checks | While the app is open and the computer is awake and online | On the server schedule, even with your computer off |
 | What you need | The app. Telegram is optional | An approved invite, or your own deployment and bot token |
 | Where searches live | Local SQLite for searches and marketplace history. Telegram posts stay in memory | The operator's persistent database |
@@ -38,9 +38,17 @@ A mixed search keeps checking the sites when you sign out of Telegram. Account l
 
 ## First search
 
-1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
+1. [Open Desktop](SETUP.md#desktop). Enter `TX16S`, expand **Keyword filters** and exclude `чохол, ремкомплект` and set a budget of `8000`. Try a different product with any title keyword.
 2. Pick OLX, Prom, **Чати Telegram…** or any combination. Set the interval and click **Почати пошук**. The first successful scan fills **Знайдено** without sending alerts.
-3. Look in **Зміни** for new matches and price drops. Double-click a linked result to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
+3. Look in **Changes / Зміни** for new matches, price drops and increases. Double-click a linked result to open it. Press **⌘C** or **Ctrl+C** to copy the selected link.
+
+**Check now.** Click ↻ beside the search name for a one-off check. A paused search stays paused.
+
+**Shortlist a deal.** Select a row. The eye pins it, the star saves it and the chat icon records that you contacted a seller. Use the crossed-out bell to [mute a recurring title](SETUP.md#listing-controls). Undo it from **Muted**. The chart summarizes the search. CSV exports include filtered website results only.
+
+**Make it yours.** Open the sliders in the lower left to switch language and theme. Press **F1** for help. **Share** copies [this repository](https://github.com/AnnaKotl/tiltPing) without any search data. [Author on LinkedIn](https://www.linkedin.com/in/ankotliar/).
+
+These controls are in the Desktop source tree. The v0.6.1 packages predate this update.
 
 **Going out?** [Pair a personal bot](SETUP.md#phone-alerts), send a test, then minimize the window. Leave the computer awake. Closing the app stops the checks. Web history stays on the computer. Chat results disappear when you sign out or quit.
 

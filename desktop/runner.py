@@ -28,10 +28,15 @@ class Runner:
         self.pages = {}
         self.pending = None
         self.start_after = 0
+        self.manual = set()
+
+    def busy(self, token):
+        return token in self.manual or token in self.jobs
 
     def tick(self, now):
         if not self.jobs:
-            self.jobs = core.plan(self.db, now)
+            self.jobs = core.plan(self.db, now, self.manual)
+            self.manual.intersection_update(self.jobs)
         alerts = {}
         if self.pending:
             key, future = self.pending
@@ -41,13 +46,13 @@ class Runner:
             self.pending = None
         changed = False
         for token, requests in list(self.jobs.items()):
-            if not self.db.execute(
-                "SELECT 1 FROM watches WHERE id=? AND rev=? AND active=1", token
-            ).fetchone():
+            if not core.current(self.db, token, token in self.manual):
                 del self.jobs[token]
+                self.manual.discard(token)
             elif all(key in self.pages for key in requests):
                 batch = {key: self.pages[key] for key in requests}
-                alerts[token[0]] = core.apply(self.db, token, batch, now)
+                alerts[token[0]] = core.apply(self.db, token, batch, now, once=token in self.manual)
+                self.manual.discard(token)
                 del self.jobs[token]
                 changed = True
         if not self.jobs:
