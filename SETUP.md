@@ -6,12 +6,12 @@ Choose one route. Desktop runs on your computer without a hosting account. It do
 
 | Route | Steps |
 | --- | --- |
-| macOS package | Extract a trusted Mac build for your chip and open `tiltPing.app`. The Apple Silicon build targets macOS 14 or later. |
+| macOS package | Extract a trusted Mac build for your chip and open `tiltPing.app`. The audited Apple Silicon build targets macOS 26. Check the specific release before downloading. |
 | Windows package | Extract the entire Windows x64 ZIP. Open `tiltPing.exe` inside the extracted folder. Keep `_internal` beside it. |
 | Windows source | Install 64-bit Python 3.13 with the `py` launcher. Extract the source and double-click `Start-Windows.cmd`. The first run downloads the pinned desktop dependencies into a per-user virtual environment. |
 | macOS source | Follow [Build from source](README.md#build-from-source) in a fresh checkout. |
 
-The packages are development builds without publisher signing or Apple notarization. Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
+Local and workflow builds are test packages without publisher signing or Apple notarization. See [download verification](DISTRIBUTION.md#verify-a-download). Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
 
 ### Desktop preferences
 
@@ -95,15 +95,19 @@ Quit before copying the database for backup. Removing the app leaves history int
 In a dedicated desktop environment with Python 3.13, run from the repository root on the target OS.
 
 ```sh
-python -m pip install --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
+python -m pip install --require-hashes -r desktop/bootstrap.txt
+python -m pip install --require-hashes --no-build-isolation --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
+python -m pip check
+python -m unittest -q desktop.distribution_checks
 python -m desktop.checks -q
 python desktop_app.py --smoke-test
+python -m desktop.sources --fetch
 python -m desktop.package
 ```
 
 The tests use synthetic listings and a simulated Telegram API. The smoke test opens a temporary, offline window and exits. Optional `python desktop_app.py --probe` reads public OLX and Prom pages and prints counts without storing data.
 
-The package command runs the packaged smoke test and writes a ZIP and SHA-256 file to `dist/`. The manual [Desktop packages workflow](.github/workflows/desktop.yml) builds on Windows and macOS without deploying the bot or publishing a release. Native packages are for local testing. Before public distribution, review bundled third-party licenses, signing and platform requirements.
+The source step downloads hash-checked third-party archives to `build/sources/`. Packaging works offline with this cache. It tests the extracted app and writes the app ZIP, upstream source ZIP, inventory and checksums under `dist/`. The [manual workflow](.github/workflows/desktop.yml) builds test artifacts only. See [distribution and release checks](DISTRIBUTION.md) before sharing a build.
 
 ## Standalone CLI and shared service
 
