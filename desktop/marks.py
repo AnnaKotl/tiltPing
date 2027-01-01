@@ -84,7 +84,9 @@ def toggle(db, ident, key, flag):
             "ignored": ",closed=0,watching=0",
             "watching": ",ignored=0,closed=0",
         }.get(flag, "")
-        db.execute(f"UPDATE {name} SET {flag}=1-{flag}{reset} WHERE watch=? AND key=?", (ident, key))
+        db.execute(
+            f"UPDATE {name} SET {flag}=1-{flag}{reset} WHERE watch=? AND key=?", (ident, key)
+        )
 
 
 def muted(db, ident, key):
@@ -94,3 +96,28 @@ def muted(db, ident, key):
            SELECT signature FROM {name} WHERE watch=? AND key=?)""",
         (ident, ident, key),
     ).fetchone()
+
+
+def snapshot(db, ident, key, flag):
+    name = table(key)
+    fields = ("muted",) if flag == "muted" else ("ignored", "closed", "watching")
+    condition = (
+        f"signature=(SELECT signature FROM {name} WHERE watch=? AND key=?)"
+        if flag == "muted"
+        else "key=?"
+    )
+    args = (ident, ident, key) if flag == "muted" else (ident, key)
+    rows = db.execute(
+        f"SELECT {','.join(fields)},key,signature FROM {name} WHERE watch=? AND {condition}", args
+    )
+    return fields, [tuple(row) for row in rows]
+
+
+def restore(db, ident, key, state):
+    fields, rows = state
+    updates = ",".join(f"{field}=?" for field in fields if field in FLAGS)
+    with db:
+        db.executemany(
+            f"UPDATE {table(key)} SET {updates} WHERE key=? AND signature=? AND watch=?",
+            [(*row, ident) for row in rows],
+        )

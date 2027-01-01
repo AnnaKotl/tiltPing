@@ -11,6 +11,11 @@ from PySide6.QtWidgets import (
 )
 
 PATHS = {
+    "panel": "M3 4h18v16H3zM10 4v16M16 9l-3 3 3 3",
+    "expand": "M3 4h18v16H3zM10 4v16M14 9l3 3-3 3",
+    "find": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+    "bell": "M6 9a6 6 0 1 1 12 0v4l3 4H3l3-4zM10 20a2 2 0 0 0 4 0",
+    "history": "M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2",
     "refresh": "M21 4v6h-6M3 20v-6h6M20 10a8.5 8.5 0 0 0-16-2M4 14a8.5 8.5 0 0 0 16 2",
     "filter": "M3 5h18l-7 8v5l-4 2v-7z",
     "duplicate": "M8 8h12v12H8zM16 4H4v12M11 14h6m-3-3v6",
@@ -276,6 +281,10 @@ def stylesheet(dark):
     QListWidget::item:hover:!selected {{background:{hover};}}
     QTableWidget::item {{padding:4px; border-bottom:1px solid {border};}}
     QTableWidget::item:selected {{background:{selected};}}
+    QLabel#beta {{font-size:10px; font-weight:700; color:{focus};}}
+    QSplitter::handle {{background:{border};}}
+    QSplitter::handle:hover, QSplitter::handle:pressed {{background:{focus};}}
+    QHeaderView::section:hover {{background:{hover};color:{focus};}}
     QHeaderView::section {{padding:10px 6px; border-bottom:1px solid {border}; font-size:12px; color:{muted};}}
     QTabBar::tab {{padding:10px 12px; color:{muted}; border-bottom:2px solid transparent;}}
     QTabBar::tab:selected {{color:{ink}; border-bottom-color:{focus}; font-weight:600;}}

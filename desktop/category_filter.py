@@ -41,7 +41,7 @@ class CategoryFilter(QPushButton):
         self.categories = ()
         self.options = {}
         labels = (
-            t("Актуальні"),
+            t("Основні"),
             t("Усі"),
             t("Відстежую"),
             t("Обране"),

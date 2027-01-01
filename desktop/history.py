@@ -21,6 +21,8 @@ def rows(
     source="",
     price_filter="",
     favorites=False,
+    query="",
+    count_only=False,
     sort=None,
     descending=False,
     cfg=None,
@@ -63,6 +65,9 @@ def rows(
             FROM {name} m WHERE m.watch=:watch""")
     conditions = [category_condition]
     params = {"watch": ident, "limit": limit, "source": source}
+    if query.strip():
+        conditions.append("instr(desktop_word_key(title),:query)>0")
+        params["query"] = monitor.norm(query.strip())
     if source:
         conditions.append("substr(key,1,instr(key,'/')-1)=:source")
     if favorites:
@@ -97,7 +102,10 @@ def rows(
         order = f"{empty}{column} {direction}, {order}"
     sql = f"""WITH data AS ({sql}), flags AS ({" UNION ALL ".join(branches)})
             SELECT * FROM data LEFT JOIN flags USING(watch,key)
-            WHERE {" AND ".join(f"({c})" for c in conditions)} ORDER BY {order}"""
+            WHERE {" AND ".join(f"({c})" for c in conditions)}"""
+    if count_only:
+        return db.execute("SELECT count(*) FROM (" + sql + ")", params).fetchone()[0]
+    sql += f" ORDER BY {order}"
     if limit:
         sql += " LIMIT :limit"
     return db.execute(sql, params)

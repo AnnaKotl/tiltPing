@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QSizePolicy,
+    QSplitter,
     QStackedWidget,
     QTabBar,
     QVBoxLayout,
@@ -28,7 +29,7 @@ from desktop.category_filter import CategoryFilter
 from desktop.chat_dialogs import Login, end_session
 from desktop.dialogs import PairDialog, SearchDialog, SearchForm
 from desktop.i18n import t
-from desktop.results import Results, TwoLines, stamp
+from desktop.results import Results, TwoLines, stamp, interval
 from desktop.runner import Delivery, Runner
 from desktop.ui import Action, accent, button, icon, label, line, show_hint, stylesheet
 
@@ -43,7 +44,10 @@ def confirm(parent, title, text):
     return result == QMessageBox.Yes
 
 
-class Window(QWidget):
+from desktop.workspace import Workspace
+
+
+class Window(Workspace, QWidget):
     def __init__(self, db, settings=None):
         super().__init__()
         self.db = db
@@ -58,6 +62,10 @@ class Window(QWidget):
         self.setWindowTitle("tiltPing Desktop")
         self.setObjectName("main")
         self.settings = settings
+        self.views = {}
+        self.view_id = None
+        self.compact = False
+        self.expanded_width = settings.value("sideWidth", 255, type=int) if settings else 255
         self.theme_mode = settings.value("theme", "system") if settings else "system"
         if settings and not settings.contains("theme") and settings.contains("dark"):
             self.theme_mode = "dark" if settings.value("dark", False, type=bool) else "light"
@@ -68,7 +76,12 @@ class Window(QWidget):
         self.chats = None
         i18n.set_language(settings.value("language", "uk") if settings else "uk")
         QHBoxLayout(self).setContentsMargins(0, 0, 0, 0)
+        if settings:
+            if settings.contains("geometry"):
+                self.restoreGeometry(settings.value("geometry"))
+            self.ident = settings.value("watch", 0, type=int) or None
         self.build()
+        QShortcut(QKeySequence.Find, self, activated=self.find_local)
         QShortcut(QKeySequence.New, self, activated=self.create)
         QShortcut(QKeySequence("F1"), self, activated=self.help)
         QShortcut(QKeySequence.Preferences, self, activated=self.preferences)
@@ -85,16 +98,30 @@ class Window(QWidget):
         root.setSpacing(0)
         self.sidebar = sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(245)
-        side = QVBoxLayout(sidebar)
+        self.side = side = QVBoxLayout(sidebar)
         side.setContentsMargins(16, 22, 16, 18)
         side.setSpacing(11)
         self.add = Action("plus", t("Новий пошук"), self.create)
         self.logo = label("")
         self.logo.setFixedSize(30, 30)
-        side.addLayout(line(self.logo, label("tiltPing", "brand"), None, self.add))
+        brand = label("tiltPing", "brand")
+        badge = label("BETA", "beta")
+        self.collapse = Action("panel", t("Згорнути панель"), self.toggle_sidebar)
+        side.addLayout(line(self.logo, brand, badge, None, self.add, self.collapse))
+        self.rail = QWidget()
+        rail = QVBoxLayout(self.rail)
+        rail.setContentsMargins(0, 0, 0, 0)
+        for key, title, fn in [
+            ("plus", t("Новий пошук"), self.create),
+            ("plane", t("Пошук у Telegram"), self.account),
+            ("bell", t("Сповіщення на телефон"), self.telegram),
+            ("settings", t("Налаштування"), self.preferences),
+        ]:
+            rail.addWidget(Action(key, title, fn), 0, Qt.AlignHCenter)
+        side.addWidget(self.rail)
         side.addSpacing(12)
         self.watches_label = label(t("Пошуки"), "muted")
+        self.watches_label.setWordWrap(False)
         self.watches = QListWidget()
         self.watches.setItemDelegate(TwoLines(self.watches))
         self.watches.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -105,7 +132,24 @@ class Window(QWidget):
         self.delete = Action("trash", t("Видалити пошук"), self.remove)
         side.addLayout(line(self.watches_label, None, self.pause, self.duplicate, self.delete))
         side.addWidget(self.watches, 1)
-        self.login = button(t("Увійти в Telegram"), self.account, "secondary")
+        tools = QWidget()
+        lower = QVBoxLayout(tools)
+        lower.setContentsMargins(0, 0, 0, 0)
+        lower.setSpacing(9)
+        side.addWidget(tools)
+        side = lower
+        self.expanded_widgets = [
+            self.logo,
+            brand,
+            badge,
+            self.watches_label,
+            self.add,
+            self.pause,
+            self.duplicate,
+            self.delete,
+            tools,
+        ]
+        self.login = button(t("Пошук у Telegram"), self.account, "secondary")
         side.addWidget(self.login)
         self.tg_status = label("", "muted")
         self.tg_status.hide()
@@ -113,7 +157,7 @@ class Window(QWidget):
         self.test = button(t("Надіслати тест"), self.test_delivery)
         self.test.hide()
         side.addWidget(self.test)
-        self.tg = button(t("Підключити бота"), self.telegram)
+        self.tg = button(t("Сповіщення на телефон"), self.telegram)
         side.addWidget(self.tg)
         if self.chats:
             self.login.setText(t("Вийти з акаунта"))
@@ -135,9 +179,15 @@ class Window(QWidget):
                 Action("info", t("Довідка"), self.help),
             )
         )
-        root.addWidget(sidebar)
+        self.splitter = QSplitter()
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(3)
+        root.addWidget(self.splitter)
+        self.splitter.addWidget(sidebar)
         self.stack = QStackedWidget()
-        root.addWidget(self.stack, 1)
+        self.stack.setMinimumWidth(590)
+        self.splitter.addWidget(self.stack)
+        self.splitter.setStretchFactor(1, 1)
         empty = QWidget()
         intro = QVBoxLayout(empty)
         intro.setContentsMargins(16, 20, 16, 18)
@@ -179,6 +229,7 @@ class Window(QWidget):
         layout.addLayout(line(self.status, self.status_help, None))
         self.chat_status = label("", "muted")
         layout.addWidget(self.chat_status)
+        self.setup_tools(layout)
         self.tabs = QTabBar()
         self.tabs.setDrawBase(False)
         self.counts = [0, 0]
@@ -201,12 +252,16 @@ class Window(QWidget):
                 self.tabs,
                 self.favorites,
                 None,
+                self.find_action,
                 self.filter,
                 self.columns,
                 self.analyze,
                 self.download,
             )
         )
+        self.filter_note = label("", "muted")
+        self.clear_filters = button(t("Скинути фільтри"), self.reset_filters, "flat")
+        layout.addLayout(line(self.filter_note, None, self.clear_filters))
         self.summary = label("", "summary")
         self.summary.setToolTip(
             t("Усі ціни пошуку без групових і невідомих. Враховує також повтори й закриті позиції.")
@@ -259,6 +314,7 @@ class Window(QWidget):
             action.setCheckable(True)
             action.title = title
             self.flags[flag] = action
+        self.setup_table(layout)
         self.more.setObjectName("flat")
         self.more.setToolTip(self.more.text())
         self.more.setText(t("Ще"))
@@ -266,8 +322,13 @@ class Window(QWidget):
         self.stack.addWidget(page)
         self.apply_theme()
         self.reload()
+        self.set_sidebar(
+            self.settings.value("compact", False, type=bool) if self.settings else False
+        )
 
     def apply_theme(self):
+        self.login.setIcon(icon("plane", accent(self.dark)))
+        self.tg.setIcon(icon("bell", accent(self.dark)))
         self.logo.setPixmap(icon("pulse", accent(self.dark)).pixmap(30, 30))
         self.setStyleSheet(stylesheet(self.dark))
         for action in self.findChildren(Action):
@@ -322,6 +383,10 @@ class Window(QWidget):
         if self.chats:
             self.chats.clear()
         if reset:
+            self.views.clear()
+            self.view_id = None
+            self.dismiss_notice()
+            self.set_sidebar(False)
             self.ident = None
             self.sort = None
             self.source_filter = self.price_filter = ""
@@ -329,7 +394,7 @@ class Window(QWidget):
             self.columns.setChecked(False)
             self.delivery = Delivery()
             self.disconnect_reader()
-            self.tg.setText(t("Підключити бота"))
+            self.tg.setText(t("Сповіщення на телефон"))
             self.test.hide()
             self.tg_status.hide()
             self.set_theme("system")
@@ -372,6 +437,8 @@ class Window(QWidget):
     def change_language(self, lang):
         if i18n.language == lang:
             return
+        self.save_layout()
+        query = self.query.text()
         draft = self.first.draft()
         tab, selection, expanded = (
             self.tabs.currentIndex(),
@@ -390,6 +457,9 @@ class Window(QWidget):
         self.shell.deleteLater()
         self.build()
         if self.ident:
+            self.query.setText(query)
+            if query:
+                self.find_local()
             self.tabs.setCurrentIndex(tab)
             self.filter.set_categories(selection)
             self.analyze.setChecked(expanded)
@@ -402,22 +472,40 @@ class Window(QWidget):
 
     def mark(self, flag):
         if key := self.table.key():
+            state = self.table.currentItem().data(Qt.UserRole + 3)
+            if (
+                flag == "watching"
+                and state[flag]
+                and not confirm(
+                    self,
+                    t("Припинити відстеження?"),
+                    t("Оголошення більше не буде закріплене вгорі."),
+                )
+            ):
+                self.details()
+                return
+            self.dismiss_notice()
+            if flag in ("ignored", "closed", "muted") and not state[flag]:
+                self.pending_undo = self.ident, key, marks.snapshot(self.db, self.ident, key, flag)
+                self.notice.setText(
+                    t("Сповіщення про цю назву вимкнено.")
+                    if flag == "muted"
+                    else t("Оголошення приховано з основного списку.")
+                )
+                self.feedback.show()
+                self.undo_timer.start(6500)
             marks.toggle(self.db, self.ident, key, flag)
             self.render()
             self.table.select_key(key)
             self.table.setFocus()
-            if flag in ("ignored", "closed", "muted") and self.filter.categories == ("active",):
-                show_hint(
-                    self.filter,
-                    t("Сповіщення вимкнено. Повернути можна через фільтр."),
-                    duration=3000,
-                )
 
     def analyse(self):
         visible = self.analyze.isChecked()
         self.summary.setVisible(visible)
         if visible:
-            self.summary.setText(history.analysis(self.db, self.ident, self.cfg))
+            self.summary.setText(
+                t("Увесь пошук") + "   ·   " + history.analysis(self.db, self.ident, self.cfg)
+            )
 
     def export(self):
         change = self.tabs.currentIndex()
@@ -482,7 +570,7 @@ class Window(QWidget):
         reader = self.chats.reader
         self.chats = None
         self.delivery.clear_chats()
-        self.login.setText(t("Увійти в Telegram"))
+        self.login.setText(t("Пошук у Telegram"))
         self.table.clearContents()
         self.detail.clear()
         self.summary.clear()
@@ -495,6 +583,7 @@ class Window(QWidget):
             end_session(reader, self)
 
     def shutdown(self):
+        self.save_layout()
         self.timer.stop()
         self.delivery = Delivery()
         self.disconnect_reader()
@@ -565,7 +654,7 @@ class Window(QWidget):
         if self.delivery.account:
             self.delivery = Delivery()
             self.test.hide()
-            self.tg.setText(t("Підключити бота"))
+            self.tg.setText(t("Сповіщення на телефон"))
             self.tg_status.hide()
             return
         dialog = PairDialog(self)
@@ -627,12 +716,13 @@ class Window(QWidget):
         current = 0
         for i, row in enumerate(self.db.execute("SELECT * FROM watches ORDER BY id")):
             cfg = json.loads(row["cfg"])
-            state = str(cfg["minutes"]) + t(" хв") if row["active"] else t("Пауза")
+            state = interval(cfg["minutes"]) if row["active"] else t("Пауза")
             sources = " + ".join(core.SOURCES[s] for s in cfg["sources"])
             if cfg.get("chats"):
                 sources = (sources + " + " if sources else "") + "TG"
             item = QListWidgetItem(f"{cfg['name']}\n{sources}  ·  {state}")
             item.setData(Qt.UserRole, row["id"])
+            item.setToolTip(item.text())
             self.watches.addItem(item)
             if row["id"] == self.ident:
                 current = i
@@ -643,22 +733,20 @@ class Window(QWidget):
             if self.watches.count()
             else t("Тут з’являться збережені пошуки.")
         )
-        self.add.setVisible(bool(self.watches.count()))
+        self.add.setVisible(bool(self.watches.count()) and not self.compact)
         self.select(self.watches.currentItem())
 
     def select(self, item):
         self.stack.setCurrentIndex(1 if item else 0)
         for action in (self.pause, self.duplicate, self.delete):
-            action.setVisible(bool(item))
+            action.setVisible(bool(item) and not self.compact)
         ident = item.data(Qt.UserRole) if item else None
-        if ident != self.ident:
+        if ident != self.view_id:
+            self.remember_view()
+            self.dismiss_notice()
             self.limit = 100
-            self.source_filter = self.price_filter = ""
-            self.columns.setChecked(False)
-            self.favorites.setChecked(False)
-            self.filter.blockSignals(True)
-            self.filter.set_categories(("active",))
-            self.filter.blockSignals(False)
+            self.view_id = ident
+            self.restore_view(self.views.get(ident, {}))
         self.ident = ident
         if not ident:
             self.table.setRowCount(0)
@@ -732,6 +820,7 @@ class Window(QWidget):
     def view_options(self):
         return {
             "cfg": self.cfg,
+            "query": self.query.text(),
             "filter_by": self.filter.categories,
             "source": self.source_filter,
             "price_filter": self.price_filter,
@@ -787,6 +876,7 @@ class Window(QWidget):
         problem = bool(self.status.text() or self.chats and self.chat_token in self.chats.problem)
         filtered = bool(
             self.source_filter
+            or self.query.text()
             or self.price_filter
             or self.favorites.isChecked()
             or self.counts[bool(change)]
@@ -849,6 +939,32 @@ class Window(QWidget):
             self.counts.append(count)
             self.tabs.setTabText(tab, f"{name}   {count}")
             self.tabs.setTabToolTip(tab, t("Загальна кількість до фільтрації"))
+        total = self.counts[bool(changes)]
+        matching = (
+            history.rows(self.db, self.ident, changes, count_only=True, **self.view_options())
+            if len(rows) > self.limit
+            else len(rows)
+        )
+        filtered = bool(
+            self.source_filter
+            or self.price_filter
+            or self.query.text()
+            or self.favorites.isChecked()
+            or self.filter.categories != ("active",)
+            or matching < total
+        )
+        self.filter_note.setVisible(filtered)
+        self.clear_filters.setVisible(
+            filtered
+            and bool(
+                self.query.text()
+                or self.favorites.isChecked()
+                or self.price_filter
+                or self.source_filter
+                or self.filter.categories != ("active",)
+            )
+        )
+        self.filter_note.setText(t("{n} із {total}", n=matching, total=total))
         self.table.display(rows[: self.limit], self.cfg, changes, self.dark)
         header = self.table.horizontalHeader()
         header.setSortIndicatorShown(self.sort is not None)

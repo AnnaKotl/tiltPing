@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import Signal, QEvent, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -23,13 +23,31 @@ from PySide6.QtWidgets import (
 import monitor
 from desktop import core, marks
 from desktop.i18n import t
-from desktop.ui import accent, hide_hint, show_hint
+from desktop.ui import icon, accent, hide_hint, show_hint
 from sites import Item
 
 
 def stamp(ts):
     when = datetime.fromtimestamp(ts)
     return when.strftime("%H:%M" if when.date() == datetime.now().date() else "%d.%m %H:%M")
+
+
+def relative(ts):
+    now, then = datetime.now(), datetime.fromtimestamp(ts)
+    minutes = int((now - then).total_seconds() // 60)
+    if 0 <= minutes < 60:
+        return t("Щойно") if not minutes else t("{n} хв тому", n=minutes)
+    if (now.date() - then.date()).days == 1:
+        return t("Вчора, {time}", time=then.strftime("%H:%M"))
+    return stamp(ts)
+
+
+def interval(minutes):
+    if minutes == 10080:
+        return t("7 днів")
+    if minutes % 60 == 0:
+        return t("{n} год", n=minutes // 60)
+    return t("{n} хв", n=minutes)
 
 
 PRICE = Qt.UserRole + 2
@@ -62,7 +80,7 @@ class PriceDelegate(QStyledItemDelegate):
         if budget_state == "above":
             font.setBold(False)
             painter.setFont(font)
-        align = Qt.AlignLeft | Qt.AlignVCenter
+        align = Qt.AlignRight | Qt.AlignVCenter
         painter.drawText(
             rect.translated(0, -9 if has_delta or new else 0), align, core.price(amount)
         )
@@ -72,7 +90,11 @@ class PriceDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         if has_delta:
             down = previous > amount
-            x, y = rect.left() + 5, rect.center().y() + 10
+            percent = abs(amount - previous) * 100 / previous
+            delta = f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
+            offset = painter.fontMetrics().horizontalAdvance(core.price(previous)) + 7
+            x = rect.right() - offset - painter.fontMetrics().horizontalAdvance(delta) - 9
+            y = rect.center().y() + 10
             direction = 1 if down else -1
             color = QColor(
                 ("#51dc95" if dark else "#087445") if down else ("#ff8689" if dark else "#b32c37")
@@ -82,12 +104,9 @@ class PriceDelegate(QStyledItemDelegate):
             painter.drawLine(x, y - 5 * direction, x, y + 5 * direction)
             for side in (-1, 1):
                 painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
-            percent = abs(amount - previous) * 100 / previous
-            delta = f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
-            painter.drawText(rect.translated(16, 10), align, delta)
-            offset = 24 + painter.fontMetrics().horizontalAdvance(delta)
+            painter.drawText(rect.translated(-offset, 10), align, delta)
             painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
-            painter.drawText(rect.translated(offset, 10), align, core.price(previous))
+            painter.drawText(rect.translated(0, 10), align, core.price(previous))
         elif new:
             painter.drawText(rect.translated(0, 10), align, t("Нове"))
         painter.restore()
@@ -107,6 +126,11 @@ class TwoLines(QStyledItemDelegate):
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         sidebar = not isinstance(opt.widget, QTableWidget)
+        if sidebar and opt.widget.property("compact"):
+            painter.setPen(opt.palette.text().color())
+            painter.drawText(opt.rect, Qt.AlignCenter, text[:2].upper())
+            painter.restore()
+            return
         pad = 11 if sidebar else 7
         rect = opt.rect.adjusted(pad, 0, -pad, -1)
         painter.setClipRect(rect)
@@ -147,7 +171,34 @@ BUDGET_TEXT = {
 }
 
 
+class MarkIcons(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        if option.rect.width() >= 125:
+            return super().paint(painter, option, index)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        names = [k for k, v in index.data(Qt.UserRole + 3).items() if v]
+        if index.data(Qt.UserRole + 5):
+            names.append("duplicate")
+        color = opt.palette.text().color().name()
+        per_line = max(1, (opt.rect.width() - 8) // 19)
+        for i, name in enumerate(names):
+            icon(name, color).paint(
+                painter,
+                opt.rect.left() + 5 + i % per_line * 19,
+                opt.rect.center().y()
+                - 8
+                + (i // per_line * 18 - 9 if len(names) > per_line else 0),
+                16,
+                16,
+            )
+
+
 class Results(QTableWidget):
+    copied = Signal()
+    opened = Signal()
     HINT_DELAY_MS = 450
 
     def __init__(self):
@@ -176,6 +227,10 @@ class Results(QTableWidget):
         self.setColumnWidth(2, 81)
         self.setColumnWidth(3, 108)
         self.setColumnWidth(4, 88)
+        self.setItemDelegateForColumn(4, MarkIcons(self))
+        header.setMinimumSectionSize(70)
+        header.viewport().setCursor(Qt.PointingHandCursor)
+        self.setWordWrap(False)
         self.cellActivated.connect(self.open_link)
 
     def display(self, rows, cfg, changes, dark):
@@ -183,6 +238,7 @@ class Results(QTableWidget):
         selected = self.currentItem()
         keep = selected.data(Qt.UserRole) if selected else None
         self.blockSignals(True)
+        scroll = self.verticalScrollBar().value()
         self.clearContents()
         self.setRowCount(len(rows))
         self.setHorizontalHeaderLabels(
@@ -236,7 +292,7 @@ class Results(QTableWidget):
                 " ".join(item.title.split()),
                 prefix + core.price(item.price),
                 core.SOURCES[site],
-                stamp(row["stamp"]),
+                relative(row["stamp"]),
                 " · ".join(tags),
             )
             for col, value in enumerate(values):
@@ -272,11 +328,20 @@ class Results(QTableWidget):
                     font = mono if col == 3 else cell.font()
                     font.setPixelSize(12)
                     cell.setFont(font)
+                if col == 3:
+                    cell.setData(Qt.UserRole + 6, row["stamp"])
+                    cell.setToolTip(
+                        datetime.fromtimestamp(row["stamp"]).strftime("%d.%m.%Y %H:%M:%S")
+                    )
                 if col == 4:
+                    cell.setData(Qt.UserRole + 5, bool(row["repeat"]))
                     cell.setToolTip(" · ".join(tags))
                 self.setItem(i, col, cell)
         if rows:
             self.setCurrentCell(index, 0)
+        if rows and keep == self.currentItem().data(Qt.UserRole):
+            self.verticalScrollBar().setValue(scroll)
+        self.horizontalHeaderItem(1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.blockSignals(False)
 
     def clear_cell_hint(self):
@@ -331,11 +396,13 @@ class Results(QTableWidget):
 
     def open_link(self):
         if url := self.url():
-            QDesktopServices.openUrl(QUrl(url))
+            if QDesktopServices.openUrl(QUrl(url)):
+                self.opened.emit()
 
     def copy_url(self):
         if url := self.url():
             QApplication.clipboard().setText(url)
+            self.copied.emit()
 
     def keyPressEvent(self, event):
         if event.matches(QKeySequence.Copy):
