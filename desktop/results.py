@@ -7,7 +7,6 @@ from PySide6.QtGui import (
     QFontDatabase,
     QKeySequence,
     QPainter,
-    QPen,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -104,26 +103,10 @@ class PriceDelegate(QStyledItemDelegate):
         painter.setFont(font)
         painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         if has_delta:
-            down = previous > amount
-            percent = abs(amount - previous) * 100 / previous
-            delta = f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
-            offset = painter.fontMetrics().horizontalAdvance(core.price(previous)) + 7
-            x = rect.right() - offset - painter.fontMetrics().horizontalAdvance(delta) - 9
-            y = rect.center().y() + 10
-            direction = 1 if down else -1
-            color = QColor(
-                ("#51dc95" if dark else "#087445") if down else ("#ff8689" if dark else "#b32c37")
-            )
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(color, 1.35))
-            if x >= rect.left() + 5:
-                painter.drawLine(x, y - 5 * direction, x, y + 5 * direction)
-                for side in (-1, 1):
-                    painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
-                painter.drawText(rect.translated(-offset, 10), align, delta)
-            painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
-            old = core.price(previous) if offset - 7 <= rect.width() else "…"
-            painter.drawText(rect.translated(0, 10), align, old)
+            delta = core.price_delta(previous, amount)
+            if painter.fontMetrics().horizontalAdvance(delta) > rect.width():
+                delta = "…"
+            painter.drawText(rect.translated(0, 10), align, delta)
         elif new:
             painter.drawText(rect.translated(0, 10), align, t("Нове"))
         painter.restore()
@@ -377,6 +360,11 @@ class Results(QTableWidget):
                         ),
                     )
                     budget = t(BUDGET_TEXT[budget_state]) if budget_state in BUDGET_TEXT else ""
+                    delta = core.price_delta(row["previous"], item.price)
+                    if delta:
+                        percent = abs(item.price - row["previous"]) * 100 / row["previous"]
+                        magnitude = f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
+                        value = f"{value}  {delta} · {magnitude}"
                     cell.setToolTip(" · ".join(filter(None, (value, budget))))
                     cell.setData(Qt.AccessibleTextRole, cell.toolTip())
                 if col in (2, 3, 4):

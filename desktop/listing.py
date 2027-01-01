@@ -3,8 +3,16 @@
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog, QListWidget, QVBoxLayout
+from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtWidgets import (
+    QDialog,
+    QListWidget,
+    QListWidgetItem,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QVBoxLayout,
+)
 
 from desktop import core
 from desktop.i18n import t
@@ -20,7 +28,9 @@ def timeline(db, ident, key):
     observation = db.execute(
         "SELECT * FROM all_observations WHERE watch=? AND key=?", args
     ).fetchone()
-    latest = db.execute("SELECT * FROM all_listings WHERE watch=? AND key=?", args).fetchone()
+    latest = db.execute(
+        "SELECT * FROM all_listings WHERE watch=? AND key=?", args
+    ).fetchone()
     prefix = "tg_" if key.startswith("tg/") else ""
     changes = db.execute(
         f"""SELECT price,previous,stamp FROM {prefix}events
@@ -34,6 +44,49 @@ def timeline(db, ident, key):
             rows.append((*first, None))
             rows.sort(key=lambda r: r[0], reverse=True)
     return observation, latest, rows
+
+
+class HistoryPrice(QStyledItemDelegate):
+    """Keep the signed difference secondary. The full text remains accessible."""
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setWidth(1)
+        return size
+
+    def paint(self, painter, option, index):
+        row = index.data(Qt.UserRole)
+        if not row:
+            return super().paint(painter, option, index)
+        date, transition, delta = row
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        rect = opt.rect.adjusted(10, 0, -10, 0)
+        align = Qt.AlignLeft | Qt.AlignVCenter
+        ink = opt.palette.text().color()
+        muted = QColor("#9aaabc" if ink.lightness() > 128 else "#58687c")
+        font = opt.font
+        font.setPixelSize(12)
+        font.setBold(False)
+        painter.setFont(font)
+        painter.setPen(muted)
+        painter.drawText(rect, align, date)
+        rect.adjust(painter.fontMetrics().horizontalAdvance("00.00.0000  00:00") + 16, 0, 0, 0)
+        font.setPixelSize(13)
+        painter.setFont(font)
+        painter.setPen(ink)
+        width = painter.fontMetrics().horizontalAdvance(transition)
+        painter.drawText(rect, align, transition if width <= rect.width() else "…")
+        rect.adjust(width + 6, 0, 0, 0)
+        font.setPixelSize(11)
+        painter.setFont(font)
+        painter.setPen(muted)
+        if delta and painter.fontMetrics().horizontalAdvance(delta) <= rect.width():
+            painter.drawText(rect, align, delta)
+        painter.restore()
 
 
 class Listing(QDialog):
@@ -71,17 +124,29 @@ class Listing(QDialog):
         box.addWidget(label(t("Історія ціни"), "section"))
         self.changes = QListWidget()
         self.changes.setAccessibleName(t("Історія ціни"))
+        self.changes.setItemDelegate(HistoryPrice(self.changes))
         for stamp, price, previous in rows:
-            before = (core.price(previous) + " → ") if previous else ""
-            self.changes.addItem(timestamp(stamp) + "     " + before + core.price(price))
+            date = timestamp(stamp)
+            before = f"{previous:,}".replace(",", " ") + " → " if previous else ""
+            transition = before + core.price(price)
+            delta = core.price_delta(previous, price)
+            text = f"{date}   {transition} {delta}".rstrip()
+            item = QListWidgetItem(text)
+            item.setToolTip(text)
+            item.setData(Qt.UserRole, (date, transition, delta))
+            self.changes.addItem(item)
         if not rows:
             self.changes.addItem(t("Немає записаних змін ціни"))
         box.addWidget(self.changes, 1)
         if site == "tg":
-            box.addWidget(label(t("Історія чату доступна до виходу з Telegram."), "muted"))
+            box.addWidget(
+                label(t("Історія чату доступна до виходу з Telegram."), "muted")
+            )
         url = parent.table.url()
         show = button(
-            t("Відкрити оголошення ↗"), lambda: QDesktopServices.openUrl(QUrl(url)), "primary"
+            t("Відкрити оголошення ↗"),
+            lambda: QDesktopServices.openUrl(QUrl(url)),
+            "primary",
         )
         show.setEnabled(bool(url))
         box.addLayout(line(button(t("Закрити"), self.accept), None, show))

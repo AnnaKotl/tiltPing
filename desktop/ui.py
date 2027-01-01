@@ -269,6 +269,7 @@ def stylesheet(dark):
     QPushButton#introStep:checked, QPushButton#introStep:hover {{color:{focus};}}
     QPushButton#introStep:focus {{border-color:{focus};}}
     QLabel#introExample {{font-size:12px; font-weight:550;}}
+    QLabel#priceDelta {{font-size:11px; font-weight:400; color:{muted};}}
     QPushButton#tag {{color:{focus}; background:{selected}; border:0; padding:5px 8px; font-size:12px;}}
     QPushButton#tag:hover {{background:{hover};}}
     QPushButton#secondary {{color:{focus}; border-color:{focus};}}

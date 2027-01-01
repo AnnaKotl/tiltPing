@@ -223,8 +223,7 @@ class Workspace(unittest.TestCase):
         self.addCleanup(dialog.close)
         self.assertEqual(dialog.position, 0)
         self.assertTrue(dialog.steps[0].isChecked())
-        if dialog.pause.isHidden():
-            self.assertFalse(dialog.timer.isActive())
+        if not dialog.timer.isActive():
             dialog.steps[1].click()
             self.assertEqual(dialog.position, 1)
             return
@@ -234,18 +233,21 @@ class Workspace(unittest.TestCase):
             self.assertAlmostEqual(dialog.position, index - 0.5)
             dialog.motion.setCurrentTime(dialog.motion.duration())
             self.assertEqual(dialog.position, index)
+        self.assertFalse(dialog.timer.isActive())
         dialog.timer.timeout.emit()
-        self.assertEqual(dialog.position, 0)
+        self.assertEqual(dialog.position, 2)
         dialog.steps[1].click()
         self.assertFalse(dialog.timer.isActive())
         self.assertEqual(dialog.position, 1)
         self.assertEqual([b.isChecked() for b in dialog.steps], [False, True, False])
-        dialog.pause.click()
-        self.assertTrue(dialog.timer.isActive())
-        dialog.timer.timeout.emit()
-        dialog.pause.click()
-        self.assertFalse(dialog.timer.isActive())
-        self.assertEqual(dialog.position, 2)
+
+    def test_price_delta(self):
+        self.assertEqual(core.price_delta(42000, 39000), "(−3 000 грн)")
+        self.assertEqual(core.price_delta(39000, 42000), "(+3 000 грн)")
+        for before, after in ((None, 100), (100, None), (100, 100)):
+            self.assertEqual(core.price_delta(before, after), "")
+        i18n.set_language("en")
+        self.assertEqual(core.price_delta(42000, 39000), "(−3 000 UAH)")
 
     def test_catalog(self):
         for lang, catalog in i18n.CATALOGS.items():

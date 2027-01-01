@@ -376,6 +376,13 @@ def price(amount):
     return f"{amount:,}".replace(",", " ") + t(" грн") if amount else t("Ціна невідома")
 
 
+def price_delta(previous, current):
+    if not previous or not current or previous == current:
+        return ""
+    sign = "−" if current < previous else "+"
+    return f"({sign}{price(abs(current - previous))})"
+
+
 def summaries(cfg, alerts):
     """Bound message size and isolate seller text from the trusted link."""
     alerts = [

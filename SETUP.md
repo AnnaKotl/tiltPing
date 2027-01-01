@@ -118,7 +118,8 @@ sizes are saved locally. Source timestamps show successful checks. Hover for the
 
 A dot marks an unread listing or price change after the silent baseline. Clicking a row
 acknowledges that listing. **Mark all as read** applies to the selected search. The clock
-opens its local price history. Missing first-seen dates for legacy records remain unknown.
+opens its local price history. The amount in parentheses shows the change in UAH.
+Hover over a price to see the previous amount and percentage change. Missing first-seen dates for legacy records remain unknown.
 Telegram records are session-only. Undo appears briefly after hiding, closing or muting a result.
 
 

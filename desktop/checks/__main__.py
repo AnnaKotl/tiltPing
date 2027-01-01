@@ -162,6 +162,8 @@ class Local(unittest.TestCase):
         w.reload()
         w.tabs.setCurrentIndex(1)
         self.assertIn("9 000 грн → 7 000 грн", w.table.item(0, 1).text())
+        self.assertIn("(−2 000 грн)", w.table.item(0, 1).toolTip())
+        self.assertIn("22.2%", w.table.item(0, 1).toolTip())
         with patch("desktop.results.QDesktopServices.openUrl") as open_url:
             w.open_button.click()
             open_url.assert_called_once()
