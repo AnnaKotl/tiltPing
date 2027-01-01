@@ -1,7 +1,6 @@
-import html
 from datetime import datetime
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -24,7 +23,7 @@ from PySide6.QtWidgets import (
 import monitor
 from desktop import core, marks
 from desktop.i18n import t
-from desktop.ui import accent
+from desktop.ui import accent, hide_hint, show_hint
 from sites import Item
 
 
@@ -44,7 +43,7 @@ class PriceDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         opt.text = ""
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
-        amount, previous, good, dark, new = index.data(PRICE)
+        amount, previous, budget_state, dark, new = index.data(PRICE)
         painter.save()
         rect = opt.rect.adjusted(7, 0, -5, -1)
         painter.setClipRect(rect)
@@ -54,9 +53,19 @@ class PriceDelegate(QStyledItemDelegate):
         font.setBold(True)
         painter.setFont(font)
         ink = QColor("#edf3f8" if dark else "#101e33")
-        painter.setPen(QColor(accent(dark)) if good else ink)
+        budget_ink = {
+            "within": accent(dark),
+            "below": "#f2c07b" if dark else "#8a4b10",
+            "above": "#9eafc0" if dark else "#54657a",
+        }
+        painter.setPen(QColor(budget_ink[budget_state]) if budget_state in budget_ink else ink)
+        if budget_state == "above":
+            font.setBold(False)
+            painter.setFont(font)
         align = Qt.AlignLeft | Qt.AlignVCenter
-        painter.drawText(rect.translated(0, -9 if has_delta or new else 0), align, core.price(amount))
+        painter.drawText(
+            rect.translated(0, -9 if has_delta or new else 0), align, core.price(amount)
+        )
         font.setPixelSize(11)
         font.setBold(False)
         painter.setFont(font)
@@ -126,9 +135,30 @@ class TwoLines(QStyledItemDelegate):
         painter.restore()
 
 
+SOURCE_COLORS = {
+    "olx": ("#ffb177", "#914014"),
+    "prom": ("#c6a4ff", "#62339f"),
+    "tg": ("#94d4ff", "#215b82"),
+}
+BUDGET_TEXT = {
+    "within": "У бюджеті",
+    "below": "Нижче бюджету",
+    "above": "Вище бюджету",
+}
+
+
 class Results(QTableWidget):
+    HINT_DELAY_MS = 450
+
     def __init__(self):
-        super().__init__(0, 4)
+        super().__init__(0, 5)
+        self.hover_cell = None
+        self.hint_timer = QTimer(self)
+        self.hint_timer.setSingleShot(True)
+        self.hint_timer.setTimerType(Qt.PreciseTimer)
+        self.hint_timer.setInterval(self.HINT_DELAY_MS)
+        self.hint_timer.timeout.connect(self.show_cell_hint)
+        self.setMouseTracking(True)
         self.setAccessibleName(t("Оголошення"))
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -138,22 +168,31 @@ class Results(QTableWidget):
         self.verticalHeader().setDefaultSectionSize(58)
         self.setItemDelegateForColumn(1, PriceDelegate(self))
         self.setItemDelegateForColumn(0, TwoLines(self))
-        self.setColumnWidth(1, 165)
+        self.setColumnWidth(1, 143)
         header = self.horizontalHeader()
+        header.setSectionsClickable(True)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        self.setColumnWidth(2, 86)
-        self.setColumnWidth(3, 121)
+        self.setColumnWidth(2, 81)
+        self.setColumnWidth(3, 108)
+        self.setColumnWidth(4, 88)
         self.cellActivated.connect(self.open_link)
 
     def display(self, rows, cfg, changes, dark):
+        self.clear_cell_hint()
         selected = self.currentItem()
         keep = selected.data(Qt.UserRole) if selected else None
         self.blockSignals(True)
         self.clearContents()
         self.setRowCount(len(rows))
         self.setHorizontalHeaderLabels(
-            [t("Оголошення"), t("Ціна"), t("Джерело"), t("Зміна") if changes else t("Останній збіг")]
+            [
+                t("Оголошення"),
+                t("Ціна"),
+                t("Джерело"),
+                t("Зміна") if changes else t("Останній збіг"),
+                t("Позначки"),
+            ]
         )
         index = 0
         mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
@@ -167,12 +206,8 @@ class Results(QTableWidget):
                 else ""
             )
             notes = item.title if site == "tg" else " · ".join(core.notes(cfg, item))
-            budget = cfg["budget_uah"]
-            good = (
-                budget
-                and item.price
-                and item.price <= budget
-                and not monitor.group_price(cfg, item.title)
+            budget_state = core.budget_status(
+                cfg, item.price, not monitor.group_price(cfg, item.title)
             )
             if row["previous"] and notes:
                 notes = "   ·   ".join(filter(None, (prefix + core.price(item.price), notes)))
@@ -198,10 +233,11 @@ class Results(QTableWidget):
             if keep == data:
                 index = i
             values = (
-                " ".join(item.title.split()) + ("\n" + "  ·  ".join(tags) if tags else ""),
+                " ".join(item.title.split()),
                 prefix + core.price(item.price),
                 core.SOURCES[site],
                 stamp(row["stamp"]),
+                " · ".join(tags),
             )
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(value)
@@ -210,30 +246,71 @@ class Results(QTableWidget):
                 if col == 0 and muted:
                     cell.setForeground(QColor("#98aabb" if dark else "#5d6b7d"))
                 cell.setData(Qt.UserRole + 1, notes)
-                cell.setToolTip(
-                    "<p>" + html.escape(item.title[:300]) + "</p>" + html.escape(" · ".join(tags))
-                )
+                if col == 0:
+                    cell.setToolTip(values[0])
                 if col == 1:
                     cell.setData(
                         PRICE,
                         (
                             item.price,
                             row["previous"],
-                            bool(good and not muted),
+                            budget_state if not muted else "",
                             dark,
                             changes and not row["previous"],
                         ),
                     )
-                    cell.setToolTip(value)
-                if col in (2, 3):
-                    cell.setForeground(QColor("#a7b8c9" if dark else "#58687c"))
+                    budget = t(BUDGET_TEXT[budget_state]) if budget_state in BUDGET_TEXT else ""
+                    cell.setToolTip(" · ".join(filter(None, (value, budget))))
+                    cell.setData(Qt.AccessibleTextRole, cell.toolTip())
+                if col in (2, 3, 4):
+                    color = (
+                        SOURCE_COLORS[site][not dark]
+                        if col == 2
+                        else ("#a7b8c9" if dark else "#58687c")
+                    )
+                    cell.setForeground(QColor(color))
                     font = mono if col == 3 else cell.font()
                     font.setPixelSize(12)
                     cell.setFont(font)
+                if col == 4:
+                    cell.setToolTip(" · ".join(tags))
                 self.setItem(i, col, cell)
         if rows:
             self.setCurrentCell(index, 0)
         self.blockSignals(False)
+
+    def clear_cell_hint(self):
+        self.hover_cell = None
+        self.hint_timer.stop()
+        hide_hint(self.viewport())
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        cell = self.itemAt(event.position().toPoint())
+        if cell is self.hover_cell:
+            return
+        self.clear_cell_hint()
+        if cell and cell.toolTip():
+            self.hover_cell = cell
+            self.hint_timer.start()
+
+    def show_cell_hint(self):
+        if self.hover_cell is not None and self.isVisible() and self.window().isActiveWindow():
+            viewport = self.viewport()
+            area = self.visualItemRect(self.hover_cell).intersected(viewport.rect())
+            if not area.isEmpty():
+                show_hint(viewport, self.hover_cell.toolTip(), area)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.ToolTip:
+            return True
+        if event.type() in (QEvent.Leave, QEvent.Hide, QEvent.MouseButtonPress):
+            self.clear_cell_hint()
+        return super().viewportEvent(event)
+
+    def scrollContentsBy(self, dx, dy):
+        self.clear_cell_hint()
+        super().scrollContentsBy(dx, dy)
 
     def key(self):
         if cell := self.currentItem():

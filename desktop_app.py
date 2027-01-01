@@ -56,7 +56,9 @@ def main():
             if qr_image("tg://login?token=synthetic").isNull():
                 return 1
             window.timer.stop()
-            ident = core.save(db, core.criteria("TX16S", "", "", "8500", ["olx"], 3))
+            ident = core.save(
+                db, core.criteria("iPhone 17 Pro", "256 GB", "case", "38000", ["olx"], 15)
+            )
             core.toggle(db, ident)
             window.reload()
             if window.ident != ident:

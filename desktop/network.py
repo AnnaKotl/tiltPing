@@ -41,7 +41,9 @@ def fetch(site, url):
 
 def probe():
     failed = False
-    for site, url in subscriptions.pages({"name": "TX16S", "any": ["TX16S"], "sources": list(HOSTS)}):
+    for site, url in subscriptions.pages(
+        {"name": "iPhone 17 Pro", "any": ["iPhone 17 Pro"], "sources": list(HOSTS)}
+    ):
         try:
             print(site, len(fetch(site, url)))
         except (OSError, ValueError, http.client.HTTPException) as exc:

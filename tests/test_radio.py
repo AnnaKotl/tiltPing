@@ -6,7 +6,7 @@ import monitor
 import owner_sync
 import searches
 import subscriptions as sub
-import test_pilot
+from tests import test_pilot
 from sites import Item
 
 
@@ -255,7 +255,7 @@ class GroupedPrices(unittest.TestCase):
         )
 
     def test_show_card_price_as_reference(self):
-        from test_presentation import styled
+        from tests.test_presentation import styled
 
         msg = monitor.alert(self.rule, self.item, drop=True)
         self.assertTrue(msg.startswith("▫️"))

@@ -4,8 +4,8 @@ import sqlite3
 from html import escape
 from time import time
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QIODevice, QSaveFile, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -13,21 +13,24 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
+    QProgressBar,
+    QSizePolicy,
     QStackedWidget,
     QTabBar,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from desktop import core, history, i18n, marks, preferences, telegram_scan
-from desktop.chat_dialogs import FolderBox, Login, end_session
+from desktop.category_filter import CategoryFilter
+from desktop.chat_dialogs import Login, end_session
 from desktop.dialogs import PairDialog, SearchDialog, SearchForm
 from desktop.i18n import t
 from desktop.results import Results, TwoLines, stamp
 from desktop.runner import Delivery, Runner
-from desktop.ui import Action, accent, button, icon, label, line, stylesheet
+from desktop.ui import Action, accent, button, icon, label, line, show_hint, stylesheet
 
 
 def confirm(parent, title, text):
@@ -48,11 +51,18 @@ class Window(QWidget):
         self.delivery = Delivery()
         self.ident = None
         self.limit = 100
+        self.sort = None
+        self.descending = False
+        self.source_filter = ""
+        self.price_filter = ""
         self.setWindowTitle("tiltPing Desktop")
         self.setObjectName("main")
         self.settings = settings
-        system_dark = QApplication.styleHints().colorScheme() == Qt.Dark
-        self.dark = settings.value("dark", system_dark, type=bool) if settings else system_dark
+        self.theme_mode = settings.value("theme", "system") if settings else "system"
+        if settings and not settings.contains("theme") and settings.contains("dark"):
+            self.theme_mode = "dark" if settings.value("dark", False, type=bool) else "light"
+        self.dark = self.effective_theme()
+        QApplication.styleHints().colorSchemeChanged.connect(self.system_theme_changed)
         self.setMinimumSize(875, 530)
         self.resize(1100, 680)
         self.chats = None
@@ -79,24 +89,26 @@ class Window(QWidget):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(16, 22, 16, 18)
         side.setSpacing(11)
-        self.theme = Action("moon", t("Темна тема"), self.change_theme)
         self.add = Action("plus", t("Новий пошук"), self.create)
         self.logo = label("")
         self.logo.setFixedSize(30, 30)
         side.addLayout(line(self.logo, label("tiltPing", "brand"), None, self.add))
         side.addSpacing(12)
         self.watches_label = label(t("Пошуки"), "muted")
-        side.addWidget(self.watches_label)
         self.watches = QListWidget()
         self.watches.setItemDelegate(TwoLines(self.watches))
         self.watches.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.watches.setAccessibleName(t("Пошуки"))
         self.watches.currentItemChanged.connect(self.select)
+        self.pause = Action("pause", t("Призупинити"), self.toggle)
+        self.duplicate = Action("duplicate", t("Копіювати пошук"), self.copy_search)
+        self.delete = Action("trash", t("Видалити пошук"), self.remove)
+        side.addLayout(line(self.watches_label, None, self.pause, self.duplicate, self.delete))
         side.addWidget(self.watches, 1)
-        self.login = button(t("Увійти в Telegram"), self.account)
-        side.addWidget(label(t("Пошук у чатах"), "muted"))
+        self.login = button(t("Увійти в Telegram"), self.account, "secondary")
         side.addWidget(self.login)
-        self.tg_status = label(t("Сповіщення на телефон"), "muted")
+        self.tg_status = label("", "muted")
+        self.tg_status.hide()
         side.addWidget(self.tg_status)
         self.test = button(t("Надіслати тест"), self.test_delivery)
         self.test.hide()
@@ -109,6 +121,7 @@ class Window(QWidget):
             self.test.show()
             self.tg.setText(t("Від’єднати бота"))
             self.tg_status.setText(t("Бот підключений до виходу"))
+            self.tg_status.show()
         self.share_button = Action(
             "share", t("Поділитися tiltPing · скопіювати посилання на GitHub"), self.share
         )
@@ -117,7 +130,6 @@ class Window(QWidget):
         side.addLayout(
             line(
                 self.settings_button,
-                self.theme,
                 None,
                 self.share_button,
                 Action("info", t("Довідка"), self.help),
@@ -128,11 +140,11 @@ class Window(QWidget):
         root.addWidget(self.stack, 1)
         empty = QWidget()
         intro = QVBoxLayout(empty)
-        intro.setAlignment(Qt.AlignCenter)
+        intro.setContentsMargins(16, 20, 16, 18)
         self.first = SearchForm(connect_reader=self.connect_reader)
         self.first.setFixedWidth(510)
         self.first.saved.connect(self.save_first)
-        intro.addWidget(self.first)
+        intro.addWidget(self.first, 1, Qt.AlignHCenter)
         self.first.terms.setFocus()
         self.stack.addWidget(empty)
         page = QWidget()
@@ -140,24 +152,31 @@ class Window(QWidget):
         layout.setContentsMargins(22, 21, 22, 16)
         layout.setSpacing(11)
         self.heading = label("", "heading")
-        self.pause = Action("pause", t("Призупинити"), self.toggle)
+        self.heading.setWordWrap(False)
+        self.heading.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.refresh = Action("refresh", t("Перевірити зараз"), self.check_now)
         self.progress = label("", "muted")
-        layout.addLayout(
-            line(
-                self.heading,
-                None,
-                self.progress,
-                self.refresh,
-                self.pause,
-                Action("edit", t("Редагувати пошук"), self.edit),
-                Action("trash", t("Видалити пошук"), self.remove),
-            )
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedSize(42, 4)
+        self.busy_bar.setAccessibleName(t("Перевіряю…"))
+        self.busy_bar.hide()
+        heading = line(
+            self.heading,
+            self.busy_bar,
+            self.progress,
+            self.refresh,
+            Action("edit", t("Редагувати пошук"), self.edit),
         )
+        heading.setStretch(0, 1)
+        layout.addLayout(heading)
         self.subtitle = label("", "muted")
         self.status = label("", "warning")
         layout.addWidget(self.subtitle)
-        layout.addWidget(self.status)
+        self.status_help = button(t("Повідомити про проблему ↗"), self.report_issue, "flat")
+        self.status_help.hide()
+        layout.addLayout(line(self.status, self.status_help, None))
         self.chat_status = label("", "muted")
         layout.addWidget(self.chat_status)
         self.tabs = QTabBar()
@@ -166,31 +185,28 @@ class Window(QWidget):
         self.tabs.addTab(t("Знайдено"))
         self.tabs.addTab(t("Зміни"))
         self.tabs.currentChanged.connect(self.reset_list)
-        self.filter = FolderBox()
-        self.filter.setAccessibleName(t("Фільтр оголошень"))
-        self.filter.setToolTip(t("Показати оголошення за позначкою або напрямком зміни ціни"))
-        self.filter.addItems(
-            [
-                t("Актуальні"),
-                t("Усі"),
-                t("Відстежую"),
-                t("Обране"),
-                t("Є контакт"),
-                t("Не цікаво"),
-                t("Закриті"),
-                t("Без сповіщень"),
-                t("Можливі повтори"),
-                t("Зниження"),
-                t("Зростання"),
-            ]
-        )
-        self.filter.currentIndexChanged.connect(self.reset_list)
+        self.filter = CategoryFilter()
+        self.filter.categories_changed.connect(self.reset_list)
         self.analyze = Action("chart", t("Аналіз усіх збережених цін цього пошуку"), self.analyse)
         self.analyze.setCheckable(True)
         self.download = Action(
             "export", t("Експорт CSV · лише OLX і Prom за поточним фільтром"), self.export
         )
-        layout.addLayout(line(self.tabs, None, self.filter, self.analyze, self.download))
+        self.favorites = Action("favorite", t("Лише обране"), self.reset_list)
+        self.favorites.setCheckable(True)
+        self.columns = Action("filter", t("Фільтри джерела й ціни"), self.column_filters)
+        self.columns.setCheckable(True)
+        layout.addLayout(
+            line(
+                self.tabs,
+                self.favorites,
+                None,
+                self.filter,
+                self.columns,
+                self.analyze,
+                self.download,
+            )
+        )
         self.summary = label("", "summary")
         self.summary.setToolTip(
             t("Усі ціни пошуку без групових і невідомих. Враховує також повтори й закриті позиції.")
@@ -199,7 +215,28 @@ class Window(QWidget):
         layout.addWidget(self.summary)
         self.table = Results()
         self.table.itemSelectionChanged.connect(self.details)
-        layout.addWidget(self.table, 1)
+        header = self.table.horizontalHeader()
+        header.sectionClicked.connect(self.sort_column)
+        header.setContextMenuPolicy(Qt.CustomContextMenu)
+        header.customContextMenuRequested.connect(
+            lambda point: self.column_filters(point=header.mapToGlobal(point))
+        )
+        self.result_stack = QStackedWidget()
+        self.result_stack.addWidget(self.table)
+        empty_results = QWidget()
+        empty_layout = QVBoxLayout(empty_results)
+        empty_layout.setAlignment(Qt.AlignCenter)
+        self.empty_title = label("", "heading")
+        self.empty_title.setAlignment(Qt.AlignCenter)
+        self.empty_hint = label("", "muted")
+        self.empty_hint.setAlignment(Qt.AlignCenter)
+        self.empty_retry = button(t("Перевірити зараз"), self.check_now, "secondary")
+        self.empty_support = button(t("Повідомити про проблему ↗"), self.report_issue, "flat")
+        empty_layout.addWidget(self.empty_title)
+        empty_layout.addWidget(self.empty_hint)
+        empty_layout.addLayout(line(None, self.empty_retry, self.empty_support, None))
+        self.result_stack.addWidget(empty_results)
+        layout.addWidget(self.result_stack, 1)
         self.detail = label("", "muted")
         self.detail.setMaximumHeight(54)
         layout.addWidget(self.detail)
@@ -233,18 +270,84 @@ class Window(QWidget):
     def apply_theme(self):
         self.logo.setPixmap(icon("pulse", accent(self.dark)).pixmap(30, 30))
         self.setStyleSheet(stylesheet(self.dark))
-        name, title = ("sun", t("Світла тема")) if self.dark else ("moon", t("Темна тема"))
-        self.theme.update_action(name, title)
         for action in self.findChildren(Action):
             action.ensurePolished()
             action.update_action(action.name, action.accessibleName())
 
-    def change_theme(self):
-        self.dark = not self.dark
+    def effective_theme(self):
+        return (
+            QApplication.styleHints().colorScheme() == Qt.Dark
+            if self.theme_mode == "system"
+            else self.theme_mode == "dark"
+        )
+
+    def system_theme_changed(self):
+        if self.theme_mode == "system":
+            self.set_theme("system")
+
+    def set_theme(self, mode):
+        self.theme_mode = mode
+        self.dark = self.effective_theme()
         self.apply_theme()
         if self.settings:
-            self.settings.setValue("dark", self.dark)
+            self.settings.setValue("theme", mode)
         self.render()
+
+    def change_theme(self):
+        self.set_theme("light" if self.dark else "dark")
+
+    def report_issue(self):
+        QDesktopServices.openUrl(QUrl(preferences.ISSUES))
+
+    def clear_local(self, reset):
+        title = t("Видалити всі локальні дані?") if reset else t("Очистити зібрані результати?")
+        text = (
+            t(
+                "Пошуки, історію й позначки буде видалено без відновлення. Налаштування скинуться, Telegram і бот від’єднаються. Надіслані повідомлення, CSV та резервні копії залишаться."
+            )
+            if reset
+            else t(
+                "Поточні результати зникнуть. Пошуки, історія змін і позначки залишаться. Після наступного збору видача з’явиться знову."
+            )
+        )
+        if not confirm(self, title, text):
+            return False
+        try:
+            core.clear_data(self.db, reset=reset)
+        except sqlite3.Error:
+            QMessageBox.warning(self, title, t("Не вдалося очистити локальну базу."))
+            return False
+        self.runner.clear()
+        self.delivery.queue.clear()
+        if self.chats:
+            self.chats.clear()
+        if reset:
+            self.ident = None
+            self.sort = None
+            self.source_filter = self.price_filter = ""
+            self.favorites.setChecked(False)
+            self.columns.setChecked(False)
+            self.delivery = Delivery()
+            self.disconnect_reader()
+            self.tg.setText(t("Підключити бота"))
+            self.test.hide()
+            self.tg_status.hide()
+            self.set_theme("system")
+            self.change_language("uk")
+            if self.settings:
+                self.settings.clear()
+                self.settings.sync()
+                if self.settings.status() != self.settings.Status.NoError:
+                    QMessageBox.warning(
+                        self,
+                        title,
+                        t("Історію видалено, але не вдалося очистити файл налаштувань."),
+                    )
+        self.setWindowTitle("tiltPing Desktop")
+        self.reload()
+        if not self.timer.isActive():
+            self.timer.start(700)
+        return True
 
     def help(self):
         guide = preferences.Guide(self)
@@ -253,17 +356,16 @@ class Window(QWidget):
 
     def share(self):
         preferences.share()
-        QToolTip.showText(
-            self.share_button.mapToGlobal(self.share_button.rect().topLeft()),
-            t("Посилання на tiltPing скопійовано"),
+        show_hint(
             self.share_button,
+            t("Посилання на tiltPing скопійовано"),
+            duration=2200,
         )
 
     def preferences(self):
         dialog = preferences.Settings(self)
-        if dialog.exec():
-            if bool(dialog.theme.currentIndex()) != self.dark:
-                self.change_theme()
+        if dialog.exec() and not dialog.reset_done:
+            self.set_theme(dialog.theme.currentData())
             self.change_language(dialog.language.currentData())
         dialog.deleteLater()
 
@@ -273,11 +375,12 @@ class Window(QWidget):
         draft = self.first.draft()
         tab, selection, expanded = (
             self.tabs.currentIndex(),
-            self.filter.currentIndex(),
+            self.filter.categories,
             self.analyze.isChecked(),
         )
         selected = self.table.key()
         limit = self.limit
+        favorites = self.favorites.isChecked()
         i18n.set_language(lang)
         if self.settings:
             self.settings.setValue("language", i18n.language)
@@ -288,8 +391,9 @@ class Window(QWidget):
         self.build()
         if self.ident:
             self.tabs.setCurrentIndex(tab)
-            self.filter.setCurrentIndex(selection)
+            self.filter.set_categories(selection)
             self.analyze.setChecked(expanded)
+            self.favorites.setChecked(favorites)
             self.limit = limit
             self.render()
             self.table.select_key(selected)
@@ -302,11 +406,11 @@ class Window(QWidget):
             self.render()
             self.table.select_key(key)
             self.table.setFocus()
-            if flag in ("ignored", "closed", "muted") and self.filter.currentIndex() == 0:
-                QToolTip.showText(
-                    self.filter.mapToGlobal(self.filter.rect().bottomLeft()),
-                    t("Сповіщення вимкнено. Повернути можна через фільтр."),
+            if flag in ("ignored", "closed", "muted") and self.filter.categories == ("active",):
+                show_hint(
                     self.filter,
+                    t("Сповіщення вимкнено. Повернути можна через фільтр."),
+                    duration=3000,
                 )
 
     def analyse(self):
@@ -317,7 +421,6 @@ class Window(QWidget):
 
     def export(self):
         change = self.tabs.currentIndex()
-        selected = marks.FILTERS[self.filter.currentIndex()]
         name, _ = QFileDialog.getSaveFileName(
             self, t("Експорт із сайтів без Telegram"), "tiltPing.csv", "CSV (*.csv)"
         )
@@ -327,7 +430,7 @@ class Window(QWidget):
             QMessageBox.warning(self, "CSV", t("Вибери файл з розширенням .csv."))
             return
         buffer = io.StringIO(newline="")
-        history.export_csv(buffer, self.db, self.ident, change, selected)
+        history.export_csv(buffer, self.db, self.ident, change, **self.view_options())
         data = buffer.getvalue().encode("utf-8-sig")
         output = QSaveFile(name)
         if (
@@ -342,7 +445,7 @@ class Window(QWidget):
             self.ident = core.save(self.db, cfg)
             self.reload()
             self.tabs.setCurrentIndex(0)
-            self.filter.setCurrentIndex(0)
+            self.filter.set_categories(("active",))
 
     def connect_reader(self, parent):
         if self.chats is None:
@@ -412,7 +515,9 @@ class Window(QWidget):
     def chat_info(self):
         if not self.ident:
             return
-        busy = self.runner.busy(self.chat_token) or bool(self.chats and self.chats.busy(self.chat_token))
+        busy = self.runner.busy(self.chat_token) or bool(
+            self.chats and self.chats.busy(self.chat_token)
+        )
         available = bool(self.cfg["sources"] or self.chats)
         self.refresh.setEnabled(available and not busy)
         title = (
@@ -426,6 +531,9 @@ class Window(QWidget):
         self.refresh.setAccessibleName(title)
         self.progress.setText(title if busy else "")
         self.progress.setVisible(busy)
+        self.busy_bar.setVisible(busy)
+        self.empty_retry.setEnabled(available and not busy)
+        self.update_empty()
         if not self.cfg.get("chats") or (
             self.paused and self.chats and not busy and self.chat_token not in self.chats.schedule
         ):
@@ -442,10 +550,14 @@ class Window(QWidget):
 
     def same_account(self):
         return (
-            self.chats and self.delivery.account and self.delivery.account[1] == self.chats.catalog.owner
+            self.chats
+            and self.delivery.account
+            and self.delivery.account[1] == self.chats.catalog.owner
         )
 
     def test_delivery(self):
+        if self.delivery.pending or self.delivery.queue:
+            return
         self.delivery.queue.append(t("tiltPing · сповіщення працюють. Можна згортати вікно на ПК."))
         self.tg_status.setText(t("Тест у черзі. Перевір чат у Telegram."))
 
@@ -454,7 +566,7 @@ class Window(QWidget):
             self.delivery = Delivery()
             self.test.hide()
             self.tg.setText(t("Підключити бота"))
-            self.tg_status.setText(t("Сповіщення на телефон"))
+            self.tg_status.hide()
             return
         dialog = PairDialog(self)
         if dialog.exec():
@@ -462,6 +574,7 @@ class Window(QWidget):
             self.test.show()
             self.tg.setText(t("Від’єднати бота"))
             self.tg_status.setText(t("Бот підключений до виходу"))
+            self.tg_status.show()
         dialog.token.clear()
         dialog.deleteLater()
 
@@ -471,16 +584,25 @@ class Window(QWidget):
     def edit(self):
         self.configure(self.ident)
 
-    def configure(self, ident):
-        dialog = SearchDialog(self, self.cfg if ident else None)
+    def copy_search(self):
+        self.configure(None, copying=True)
+
+    def configure(self, ident, *, copying=False):
+        dialog = (
+            SearchDialog(self, self.cfg, copying=True)
+            if copying
+            else SearchDialog(self, self.cfg if ident else None)
+        )
         if dialog.exec():
             if ident:
                 self.delivery.clear_chats(ident)
+            if copying and dialog.cfg["name"] == self.cfg["name"]:
+                dialog.cfg["name"] += " · " + t("Копія")
             self.ident = core.save(self.db, dialog.cfg, ident)
             self.limit = 100
             self.reload()
             self.tabs.setCurrentIndex(0)
-            self.filter.setCurrentIndex(0)
+            self.filter.set_categories(("active",))
         dialog.deleteLater()
 
     def toggle(self):
@@ -526,11 +648,16 @@ class Window(QWidget):
 
     def select(self, item):
         self.stack.setCurrentIndex(1 if item else 0)
+        for action in (self.pause, self.duplicate, self.delete):
+            action.setVisible(bool(item))
         ident = item.data(Qt.UserRole) if item else None
         if ident != self.ident:
             self.limit = 100
+            self.source_filter = self.price_filter = ""
+            self.columns.setChecked(False)
+            self.favorites.setChecked(False)
             self.filter.blockSignals(True)
-            self.filter.setCurrentIndex(0)
+            self.filter.set_categories(("active",))
             self.filter.blockSignals(False)
         self.ident = ident
         if not ident:
@@ -541,6 +668,9 @@ class Window(QWidget):
                 self.first.errors[field].clear()
             self.first.message.clear()
             self.first.reset_chats()
+            self.first.strict.setChecked(False)
+            self.first.advanced.setChecked(False)
+            self.first.expand()
             self.first.sources["olx"].setChecked(True)
             self.first.sources["prom"].setChecked(False)
             self.first.interval.setValue(15)
@@ -550,7 +680,6 @@ class Window(QWidget):
         self.cfg = cfg = json.loads(row["cfg"])
         self.chat_token = (ident, row["rev"])
         self.paused = not row["active"]
-        self.chat_info()
         self.heading.setText(self.heading.fontMetrics().elidedText(cfg["name"], Qt.ElideRight, 380))
         self.heading.setToolTip("<p>" + escape(cfg["name"]) + "</p>")
         self.heading.setAccessibleName(cfg["name"])
@@ -562,7 +691,7 @@ class Window(QWidget):
             filter(
                 None,
                 (
-                    t("До ") + core.price(cfg["budget_uah"]) if cfg["budget_uah"] else "",
+                    core.budget_label(cfg),
                     t("Перевірено ") + stamp(row["checked"]) if row["checked"] else "",
                     (
                         t("Наступна перевірка ") + stamp(row["due"])
@@ -579,7 +708,7 @@ class Window(QWidget):
                 filter(
                     None,
                     (
-                        t("До ") + core.price(cfg["budget_uah"]) if cfg["budget_uah"] else "",
+                        core.budget_label(cfg),
                         "" if row["active"] else t("На паузі"),
                     ),
                 )
@@ -588,7 +717,9 @@ class Window(QWidget):
         self.subtitle.setVisible(bool(info))
         self.status.setText(i18n.status(row["status"]))
         self.status.setVisible(bool(self.status.text()))
+        self.status_help.setVisible(bool(self.status.text()))
         self.render()
+        self.chat_info()
 
     def extend(self):
         self.limit += 100
@@ -598,19 +729,112 @@ class Window(QWidget):
         self.limit = 100
         self.render()
 
+    def view_options(self):
+        return {
+            "cfg": self.cfg,
+            "filter_by": self.filter.categories,
+            "source": self.source_filter,
+            "price_filter": self.price_filter,
+            "favorites": self.favorites.isChecked(),
+            "sort": self.sort,
+            "descending": self.descending,
+        }
+
+    def sort_column(self, section):
+        key = history.SORTS[section]
+        self.descending = not self.descending if key == self.sort else key == "stamp"
+        self.sort = key
+        self.reset_list()
+
+    def column_filters(self, _checked=False, *, point=None):
+        menu = QMenu(self)
+        for title, field, options in (
+            (t("Джерело"), "source_filter", {"": t("Усі"), **core.SOURCES}),
+            (
+                t("Ціна"),
+                "price_filter",
+                {
+                    "": t("Усі"),
+                    "within": t("У бюджеті"),
+                    "below": t("Нижче бюджету"),
+                    "above": t("Вище бюджету"),
+                    "unknown": t("Ціна невідома"),
+                },
+            ),
+        ):
+            group = menu.addMenu(title)
+            for key, title in options.items():
+                action = group.addAction(title)
+                action.setCheckable(True)
+                action.setChecked(getattr(self, field) == key)
+                action.setData((field, key))
+        default = menu.addAction(t("Початкове сортування"))
+        action = menu.exec(point or self.columns.mapToGlobal(self.columns.rect().bottomLeft()))
+        if action == default:
+            self.sort = None
+            self.reset_list()
+        elif action and action.data():
+            field, key = action.data()
+            setattr(self, field, key)
+            self.reset_list()
+        self.columns.setChecked(bool(self.source_filter or self.price_filter))
+
+    def update_empty(self):
+        if not self.ident or self.table.rowCount():
+            return
+        busy = not self.busy_bar.isHidden()
+        change = self.tabs.currentIndex()
+        problem = bool(self.status.text() or self.chats and self.chat_token in self.chats.problem)
+        filtered = bool(
+            self.source_filter
+            or self.price_filter
+            or self.favorites.isChecked()
+            or self.counts[bool(change)]
+            or self.filter.categories not in (("active",), ("all",))
+        )
+        if busy:
+            title, hint = t("Перевіряю джерела"), t("Перший успішний збір проходить без сповіщень.")
+        elif problem:
+            title, hint = (
+                t("Не вдалося оновити"),
+                t("Перевір з’єднання. Якщо збій повторюється, опиши проблему на GitHub."),
+            )
+        elif filtered:
+            title, hint = (
+                t("За цими фільтрами порожньо"),
+                t("Зміни фільтри або покажи всі оголошення."),
+            )
+        elif change:
+            title, hint = (
+                t("Змін поки немає."),
+                t("Тут з’являться нові збіги та зміни цін після першої перевірки."),
+            )
+        else:
+            title, hint = t("Збігів поки немає"), t("Перевір пошук або спробуй іншу назву.")
+        self.empty_title.setText(title)
+        self.empty_hint.setText(hint)
+        self.empty_support.setVisible(problem and not busy)
+        self.empty_retry.setVisible(not busy and not filtered)
+
     def render(self):
         if not self.ident:
             return
         changes = self.tabs.currentIndex()
-        selected = marks.FILTERS[self.filter.currentIndex()]
-        rows = history.rows(self.db, self.ident, changes, self.limit + 1, filter_by=selected).fetchall()
+        rows = history.rows(
+            self.db, self.ident, changes, self.limit + 1, **self.view_options()
+        ).fetchall()
         self.download.setEnabled(
             any(not row["key"].startswith("tg/") for row in rows)
             or (
                 len(rows) > self.limit
                 and bool(
                     history.rows(
-                        self.db, self.ident, changes, 1, web_only=True, filter_by=selected
+                        self.db,
+                        self.ident,
+                        changes,
+                        1,
+                        web_only=True,
+                        **self.view_options(),
                     ).fetchone()
                 )
             )
@@ -626,6 +850,15 @@ class Window(QWidget):
             self.tabs.setTabText(tab, f"{name}   {count}")
             self.tabs.setTabToolTip(tab, t("Загальна кількість до фільтрації"))
         self.table.display(rows[: self.limit], self.cfg, changes, self.dark)
+        header = self.table.horizontalHeader()
+        header.setSortIndicatorShown(self.sort is not None)
+        if self.sort is not None:
+            header.setSortIndicator(
+                history.SORTS.index(self.sort),
+                Qt.DescendingOrder if self.descending else Qt.AscendingOrder,
+            )
+        self.result_stack.setCurrentIndex(0 if rows else 1)
+        self.update_empty()
         self.details()
 
     def details(self):
@@ -652,7 +885,10 @@ class Window(QWidget):
             action.setToolTip(title)
             action.setAccessibleName(title)
             action.setIcon(
-                icon(flag, accent(self.dark) if active else action.palette().buttonText().color().name())
+                icon(
+                    flag,
+                    accent(self.dark) if active else action.palette().buttonText().color().name(),
+                )
             )
         self.copy.setEnabled(bool(self.table.url()))
         self.open_button.setEnabled(bool(self.table.url()))
@@ -660,12 +896,14 @@ class Window(QWidget):
             selected.data(Qt.UserRole + 1)
             if selected
             else t("За цим фільтром нічого немає.")
-            if self.filter.currentIndex() or self.counts[bool(self.tabs.currentIndex())]
+            if self.filter.categories != ("active",) or self.counts[bool(self.tabs.currentIndex())]
             else (
-                t("Змін поки немає.") if self.tabs.currentIndex() else t("Збережених збігів поки немає.")
+                t("Змін поки немає.")
+                if self.tabs.currentIndex()
+                else t("Збережених збігів поки немає.")
             )
         )
-        self.detail.setVisible(bool(self.detail.text()))
+        self.detail.setVisible(bool(selected and self.detail.text()))
 
     def tick(self):
         try:
@@ -673,7 +911,9 @@ class Window(QWidget):
             if reports:
                 for ident, alerts in reports.items():
                     if alerts:
-                        row = self.db.execute("SELECT cfg FROM watches WHERE id=?", (ident,)).fetchone()
+                        row = self.db.execute(
+                            "SELECT cfg FROM watches WHERE id=?", (ident,)
+                        ).fetchone()
                         cfg = json.loads(row[0])
                         QApplication.alert(self, 5000)
                         self.setWindowTitle(

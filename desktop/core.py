@@ -30,10 +30,22 @@ def data_dir():
     return root / "tiltPing Desktop"
 
 
-def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_alerts=False):
+def criteria(
+    terms,
+    require,
+    exclude,
+    budget,
+    sources,
+    minutes,
+    chats=(),
+    chat_alerts=False,
+    *,
+    minimum_price="",
+    strict_budget=False,
+):
     words = searches.words(terms)
-    if len(words) > 2:
-        raise ValueError(t("Для одного пошуку можна вказати до двох основних фраз."))
+    if len(words) > 6:
+        raise ValueError(t("Для одного пошуку можна вказати до шести основних фраз."))
     if (not sources and not chats) or set(sources) - WEB.keys():
         raise ValueError(t("Вибери сайт або чати Telegram."))
     if not all(re.fullmatch("[0-9a-f]{64}", peer) for peer in chats):
@@ -41,6 +53,10 @@ def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_a
     minimum = max((monitor.INTERVAL[s] for s in sources), default=180) // 60
     if not minimum <= minutes <= 10080:
         raise ValueError(t("Вибери інтервал від {n} хвилин до тижня.", n=minimum))
+    low = searches.budget(minimum_price) if minimum_price.strip() else None
+    high = searches.budget(budget) if budget.strip() else None
+    if low and high and low > high:
+        raise ValueError(t("Мінімальна ціна має бути не більшою за максимальну."))
     rule = {
         "name": ", ".join(words),
         "any": words,
@@ -48,7 +64,9 @@ def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_a
         "minutes": minutes,
         "require": searches.words(require) if require.strip() else [],
         "exclude": searches.words(exclude) if exclude.strip() else [],
-        "budget_uah": searches.budget(budget) if budget.strip() else None,
+        "budget_uah": high,
+        "minimum_uah": low,
+        "strict_budget": bool(strict_budget and (low or high)),
     }
     if chats:
         rule["chats"] = sorted(set(chats))
@@ -56,6 +74,52 @@ def criteria(terms, require, exclude, budget, sources, minutes, chats=(), chat_a
     if sources and not list(subscriptions.pages(rule)):
         raise ValueError(t("Введи назву товару."))
     return rule
+
+
+def budget_bounds(cfg):
+    return cfg.get("minimum_uah"), cfg.get("budget_uah")
+
+
+def budget_status(cfg, amount, comparable=True):
+    if not amount or not comparable:
+        return "unknown"
+    low, high = budget_bounds(cfg)
+    if low and amount < low:
+        return "below"
+    if high and amount > high:
+        return "above"
+    return "within" if low or high else ""
+
+
+def budget_label(cfg):
+    low, high = budget_bounds(cfg)
+    if low and high:
+        text = t("Від {low} до {high}", low=price(low), high=price(high))
+    elif low:
+        text = t("Від {low}", low=price(low))
+    elif high:
+        text = t("До ") + price(high)
+    else:
+        return ""
+    return text + (" · " + t("Строгий бюджет") if cfg.get("strict_budget") else "")
+
+
+def in_budget(cfg, item):
+    return (
+        not cfg.get("strict_budget")
+        or budget_status(cfg, item.price, not monitor.group_price(cfg, item.title)) == "within"
+    )
+
+
+def clear_data(db, *, reset=False):
+    """Clear this installation's own SQLite tables in one transaction."""
+    with db:
+        if reset:
+            db.execute("DELETE FROM watches")
+        else:
+            for table in ("listings", "ready", "tg_listings", "tg_ready"):
+                db.execute(f"DELETE FROM {table}")
+            db.execute("UPDATE watches SET rev=rev+1,due=0,checked=0,status=''")
 
 
 def valid_link(site, url):
@@ -79,6 +143,13 @@ def valid_link(site, url):
 def database(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
+    db.create_function("desktop_word_key", 1, monitor.norm, deterministic=True)
+    db.create_function(
+        "desktop_comparable",
+        2,
+        lambda title, radio: not monitor.group_price({"name": "", "radio": radio}, title),
+        deterministic=True,
+    )
     db.executescript("""
         PRAGMA foreign_keys=ON;
         PRAGMA trusted_schema=OFF;
@@ -116,6 +187,8 @@ def save(db, cfg, ident=None):
         "sources",
         "minutes",
         "budget_uah",
+        "minimum_uah",
+        "strict_budget",
         "chats",
         "chat_alerts",
     }
@@ -229,9 +302,16 @@ def apply(db, token, results, now, *, once=False):
                               VALUES(?,?,?,?,?,?,?)""",
                     (ident, key, item.title, item.url, item.price, previous, now),
                 )
-                if (drop or not old) and not marks.silent(db, ident, item.key):
+                if (
+                    (drop or not old)
+                    and in_budget(cfg, item)
+                    and not marks.silent(db, ident, item.key)
+                ):
                     alerts.append((item, previous))
-        if report:
+        if (
+            report
+            and db.execute("SELECT 1 FROM listings WHERE watch=? LIMIT 1", (ident,)).fetchone()
+        ):
             report.append("Показано й попередні збіги.")
         db.execute(
             "UPDATE watches SET due=?,checked=?,status=? WHERE id=?",
@@ -263,7 +343,9 @@ def summaries(cfg, alerts):
         title = " ".join(item.title.split())[:160]
         link = f'<a href="{escape(item.url)}">{t("Відкрити на")} {SOURCES[item.key.split("/")[0]]} ↗</a>'
         block = "\n".join(
-            filter(None, (f"<b>{cost}</b>", f"<code>{escape(title)}</code>", escape(note[:120]), link))
+            filter(
+                None, (f"<b>{cost}</b>", f"<code>{escape(title)}</code>", escape(note[:120]), link)
+            )
         )
         if len(block) > 3200:
             block = cost + "\n" + escape(title) + t("\nДовге посилання доступне на ПК.")

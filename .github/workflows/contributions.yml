@@ -63,5 +63,5 @@ jobs:
           --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
       - run: python -m pip check
       - run: python -m desktop.checks -q
-      - run: python -m unittest -q desktop.distribution_checks
+      - run: python -m unittest -q desktop.checks.distribution_checks
       - run: python desktop_app.py --smoke-test

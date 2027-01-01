@@ -103,7 +103,7 @@ class Local(unittest.TestCase):
             call.assert_called_once()
 
     def test_filters_and_safe_links(self):
-        for bad in ["", "https://test.com", "one,two,three"]:
+        for bad in ["", "https://test.com", "one,two,three,four,five,six,seven"]:
             with self.assertRaises(ValueError):
                 cfg(bad)
         for source in [[], ["other"], ["prom"]]:
@@ -188,9 +188,9 @@ class Local(unittest.TestCase):
         self.assertEqual(w.watches.count(), 1)
         self.assertEqual(w.cfg["any"], ["Кавомолка"])
         old = w.dark
-        w.theme.click()
+        w.set_theme("light" if old else "dark")
         self.assertNotEqual(old, w.dark)
-        for action in (w.theme, w.pause, w.add, w.copy):
+        for action in (w.settings_button, w.pause, w.add, w.copy):
             self.assertTrue(action.accessibleName())
             self.assertFalse(action.icon().isNull())
         self.assertTrue(w.add.isVisible())
@@ -243,12 +243,18 @@ class Local(unittest.TestCase):
 
 
 def load_tests(loader, suite, pattern):
-    from desktop import chat_checks, privacy_checks, workspace_checks
+    from desktop.checks import (
+        chat_checks,
+        privacy_checks,
+        refinement_checks,
+        workspace_checks,
+    )
 
     suite.addTests(loader.loadTestsFromModule(workspace_checks))
 
     suite.addTests(loader.loadTestsFromModule(chat_checks))
     suite.addTests(loader.loadTestsFromModule(privacy_checks))
+    suite.addTests(loader.loadTestsFromModule(refinement_checks))
     return suite
 
 

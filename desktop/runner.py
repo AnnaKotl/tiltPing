@@ -29,6 +29,13 @@ class Runner:
         self.pending = None
         self.start_after = 0
         self.manual = set()
+        self.discard_pending = False
+
+    def clear(self):
+        self.jobs.clear()
+        self.manual.clear()
+        self.pages.clear()
+        self.discard_pending = self.pending is not None
 
     def busy(self, token):
         return token in self.manual or token in self.jobs
@@ -42,7 +49,9 @@ class Runner:
             key, future = self.pending
             if not future.done():
                 return None
-            self.pages[key] = future.result()
+            if not self.discard_pending:
+                self.pages[key] = future.result()
+            self.discard_pending = False
             self.pending = None
         changed = False
         for token, requests in list(self.jobs.items()):
@@ -76,7 +85,9 @@ class Delivery:
 
     def clear_chats(self, ident=None):
         self.queue = [
-            msg for msg in self.queue if isinstance(msg, str) or (ident is not None and msg[0] != ident)
+            msg
+            for msg in self.queue
+            if isinstance(msg, str) or (ident is not None and msg[0] != ident)
         ]
 
     def tick(self):

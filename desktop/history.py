@@ -7,8 +7,24 @@ import monitor
 from desktop import core, marks
 from desktop.i18n import t
 
+SORTS = ("title", "price", "source", "stamp", "marks")
 
-def rows(db, ident, changes, limit=None, *, web_only=False, filter_by="all"):
+
+def rows(
+    db,
+    ident,
+    changes,
+    limit=None,
+    *,
+    web_only=False,
+    filter_by="all",
+    source="",
+    price_filter="",
+    favorites=False,
+    sort=None,
+    descending=False,
+    cfg=None,
+):
     if changes:
         table = "events" if web_only else "all_events"
         sql = f"SELECT * FROM {table} WHERE watch=:watch"
@@ -23,7 +39,8 @@ def rows(db, ident, changes, limit=None, *, web_only=False, filter_by="all"):
             """
             for prefix in sources
         )
-    if filter_by not in marks.FILTERS:
+    categories = (filter_by,) if isinstance(filter_by, str) else tuple(filter_by)
+    if not categories or any(key not in marks.FILTERS for key in categories):
         raise ValueError(filter_by)
     conditions = {
         "active": "NOT (coalesce(ignored,0) OR coalesce(closed,0) OR coalesce(silenced,0))",
@@ -32,7 +49,7 @@ def rows(db, ident, changes, limit=None, *, web_only=False, filter_by="all"):
         "all": "1",
         "muted": "silenced",
     }
-    condition = conditions.get(filter_by, filter_by)
+    category_condition = " OR ".join(f"({conditions.get(key, key)})" for key in categories)
     # Use separate indexes for temporary and persistent records.
     branches = []
     for prefix in [""] if web_only else ["", "tg_"]:
@@ -44,19 +61,54 @@ def rows(db, ident, changes, limit=None, *, web_only=False, filter_by="all"):
             EXISTS(SELECT 1 FROM {name} s WHERE s.watch=m.watch AND s.signature=m.signature
                     AND s.muted) AS silenced
             FROM {name} m WHERE m.watch=:watch""")
+    conditions = [category_condition]
+    params = {"watch": ident, "limit": limit, "source": source}
+    if source:
+        conditions.append("substr(key,1,instr(key,'/')-1)=:source")
+    if favorites:
+        conditions.append("favorite=1")
+    low, high = core.budget_bounds(cfg or {})
+    params.update(low=low, high=high, radio=bool(cfg and monitor.radio_search(cfg)))
+    valid = "price>0 AND desktop_comparable(title,:radio)"
+    inside = f"{valid} AND (:low IS NULL OR price>=:low) AND (:high IS NULL OR price<=:high)"
+    if (cfg or {}).get("strict_budget") and (low or high):
+        conditions.append(inside)
+    if price_filter:
+        conditions.append(
+            {
+                "within": inside + " AND (:low IS NOT NULL OR :high IS NOT NULL)",
+                "below": valid + " AND price<:low",
+                "above": valid + " AND price>:high",
+                "unknown": f"NOT (coalesce({valid},0))",
+            }[price_filter]
+        )
     order = "stamp DESC,id DESC" if changes else "watching DESC,stamp DESC,key DESC"
+    if sort is not None:
+        column = {
+            "title": "desktop_word_key(title)",
+            "price": "price",
+            "source": "substr(key,1,instr(key,'/')-1)",
+            "stamp": "stamp",
+            "marks": "(coalesce(watching,0)*32+coalesce(favorite,0)*16+coalesce(contact,0)*8"
+            "+coalesce(ignored,0)*4+coalesce(closed,0)*2+coalesce(silenced,0))",
+        }[sort]
+        direction = "DESC" if descending else "ASC"
+        empty = "price IS NULL OR price<=0, " if sort == "price" else ""
+        order = f"{empty}{column} {direction}, {order}"
     sql = f"""WITH data AS ({sql}), flags AS ({" UNION ALL ".join(branches)})
             SELECT * FROM data LEFT JOIN flags USING(watch,key)
-            WHERE {condition} ORDER BY {order}"""
+            WHERE {" AND ".join(f"({c})" for c in conditions)} ORDER BY {order}"""
     if limit:
         sql += " LIMIT :limit"
-    return db.execute(sql, {"watch": ident, "limit": limit})
+    return db.execute(sql, params)
 
 
 def analysis(db, ident, cfg):
     prices = sorted(
         r["price"]
-        for r in db.execute("SELECT price,title FROM all_listings WHERE watch=? AND price>0", (ident,))
+        for r in db.execute(
+            "SELECT price,title FROM all_listings WHERE watch=? AND price>0", (ident,)
+        )
         if not monitor.group_price(cfg, r["title"])
     )
     if not prices:
@@ -65,9 +117,9 @@ def analysis(db, ident, cfg):
     mid = (prices[(n - 1) // 2] + prices[n // 2]) / 2
     median = core.price(int(mid) if mid.is_integer() else mid)
     parts = [t("Мінімум") + "  " + core.price(prices[0]), t("Медіана") + "  " + median]
-    budget = cfg.get("budget_uah")
-    if budget:
-        parts.append(t("У бюджеті") + "  " + str(sum(p <= budget for p in prices)) + f" / {n}")
+    if any(core.budget_bounds(cfg)):
+        count = sum(core.budget_status(cfg, p) == "within" for p in prices)
+        parts.append(t("У бюджеті") + f"  {count} / {n}")
     else:
         parts.append(t("Цін") + "  " + str(n))
     return "      ".join(parts)
@@ -76,11 +128,13 @@ def analysis(db, ident, cfg):
 def safe_title(text):
     text = " ".join(text.split())
     return (
-        "'" + text if text.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠", "\ufeff")) else text
+        "'" + text
+        if text.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠", "\ufeff"))
+        else text
     )
 
 
-def export_csv(stream, db, ident, changes, filter_by="all"):
+def export_csv(stream, db, ident, changes, filter_by="all", **view):
     writer = csv.writer(stream)
     writer.writerow(
         [
@@ -92,7 +146,7 @@ def export_csv(stream, db, ident, changes, filter_by="all"):
             t("Посилання"),
         ]
     )
-    for row in rows(db, ident, changes, web_only=True, filter_by=filter_by):
+    for row in rows(db, ident, changes, web_only=True, filter_by=filter_by, **view):
         site = row["key"].partition("/")[0]
         if site not in core.WEB or not core.valid_link(site, row["url"]):
             continue

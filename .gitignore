@@ -29,6 +29,11 @@ CLAUDE.md
 GEMINI.md
 *AGENT*README*.md
 *README*AGENT*.md
+STRATEGY*.md
+*-STRATEGY*.md
+*-[Ii][Dd][Ee][Aa][Ss]*.md
+strategy/
+research/
 ROADMAP*.md
 PLAN*.md
 SESSION*.md
@@ -46,6 +51,7 @@ private/
 .idea/
 .vscode/
 .venv/
+.venv-cli/
 venv/
 __pycache__/
 *.py[cod]

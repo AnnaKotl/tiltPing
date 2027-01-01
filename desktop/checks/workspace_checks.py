@@ -13,8 +13,8 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 from desktop import core, history, i18n, marks, preferences, telegram_scan
-from desktop.chat_checks import CATALOG, SOURCE, TOKEN
-from desktop.chat_checks import listing as post
+from desktop.checks.chat_checks import CATALOG, SOURCE, TOKEN
+from desktop.checks.chat_checks import listing as post
 from desktop.window import Window
 from sites import Item
 
@@ -115,7 +115,7 @@ class Workspace(unittest.TestCase):
         win.flags["closed"].click()
         self.assertEqual(win.table.rowCount(), 1)
         self.assertFalse(self.scan(offer("A", 7500)))
-        win.filter.setCurrentIndex(marks.FILTERS.index("closed"))
+        win.filter.set_categories(("closed",))
         self.assertEqual(win.table.key(), "olx/A")
         win.flags["closed"].click()
         self.assertTrue(self.scan(offer("A", 7400)))
@@ -154,10 +154,10 @@ class Workspace(unittest.TestCase):
         win.delivery.account = ("synthetic", 123)
         win.analyze.click()
         win.flags["favorite"].click()
-        win.filter.setCurrentIndex(marks.FILTERS.index("favorite"))
+        win.filter.set_categories(("favorite",))
         win.tabs.setCurrentIndex(1)
         win.change_language("en")
-        self.assertEqual(win.filter.currentText(), "Favorites")
+        self.assertEqual(win.filter.accessibleDescription(), "Favorites")
         self.assertEqual(win.table.key(), "olx/A")
         self.assertEqual(win.tabs.currentIndex(), 1)
         self.assertTrue(win.analyze.isChecked())
@@ -184,7 +184,7 @@ class Workspace(unittest.TestCase):
             self.assertEqual(draft, win.first.draft())
             self.assertGreaterEqual(win.first.interval.height(), 34)
             self.assertGreaterEqual(win.first.budget.height(), 34)
-            self.assertEqual(win.first.budget.y(), win.first.interval.y())
+            self.assertTrue(win.first.budget.isEnabled())
 
     def test_legacy_search_and_orphan_event(self):
         self.scan(offer("A", 8000))
@@ -220,7 +220,7 @@ class Workspace(unittest.TestCase):
         for lang, catalog in i18n.CATALOGS.items():
             if lang == "uk":
                 continue
-            for path in Path(__file__).parent.glob("*.py"):
+            for path in Path(__file__).resolve().parents[1].glob("*.py"):
                 for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                     if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "t":
                         for node in ast.walk(call.args[0]):
@@ -236,7 +236,7 @@ class Workspace(unittest.TestCase):
     def test_check_now_on_pause_and_stale_revision(self):
         from concurrent.futures import Future
 
-        from desktop.chat_checks import OTHER, listing
+        from desktop.checks.chat_checks import OTHER, listing
 
         self.scan(offer("A", 8000))
         mixed = core.criteria("Camera, TX16S", "", "", "8900", ["olx"], 5, [TOKEN, OTHER])

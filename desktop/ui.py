@@ -1,6 +1,6 @@
 """Desktop controls shared by the search list and editor."""
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -8,11 +8,12 @@ from PySide6.QtWidgets import (
     QProxyStyle,
     QPushButton,
     QStyle,
-    QToolTip,
 )
 
 PATHS = {
     "refresh": "M21 4v6h-6M3 20v-6h6M20 10a8.5 8.5 0 0 0-16-2M4 14a8.5 8.5 0 0 0 16 2",
+    "filter": "M3 5h18l-7 8v5l-4 2v-7z",
+    "duplicate": "M8 8h12v12H8zM16 4H4v12M11 14h6m-3-3v6",
     "watching": "M1.5 12Q12-4 22.5 12 12 28 1.5 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
     "favorite": "M12 2l3.1 6.5 7 1-5.1 5 1.2 7L12 18l-6.2 3.5 1.2-7-5.1-5 7-1Z",
     "contact": "M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6Q3 4 5 4ZM8 9h8M8 13h5",
@@ -76,6 +77,86 @@ class DesktopStyle(QProxyStyle):
         super().drawPrimitive(element, option, painter, widget)
 
 
+class Hint(QLabel):
+    """A tooltip drawn inside the window that owns its anchor."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.setObjectName("desktopHint")
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        self.owner = None
+        self.expiry = QTimer(self)
+        self.expiry.setSingleShot(True)
+        self.expiry.timeout.connect(self.dismiss)
+        window.installEventFilter(self)
+        self.hide()
+
+    def dismiss(self):
+        self.hide()
+        self.expiry.stop()
+        if self.owner is not None and self.owner is not self.parentWidget():
+            self.owner.removeEventFilter(self)
+        self.owner = None
+
+    def present(self, owner, text, area, duration):
+        self.dismiss()
+        self.setText(text)
+        self.ensurePolished()
+        window = self.parentWidget()
+        bounds = window.rect().adjusted(6, 6, -6, -6)
+        if area is not None:
+            region = QRect(owner.mapTo(window, owner.rect().topLeft()), owner.size())
+            bounds = bounds.intersected(region.adjusted(6, 6, -6, -6))
+        else:
+            area = owner.rect()
+        anchor = QRect(owner.mapTo(window, area.topLeft()), area.size())
+        width = min(self.sizeHint().width(), bounds.width(), 350)
+        if width <= 0:
+            return
+        height = self.heightForWidth(width)
+        below = anchor.bottom() + 7
+        above = anchor.top() - height - 6
+        if below + height - 1 <= bounds.bottom():
+            y = below
+        elif above >= bounds.top():
+            y = above
+        else:
+            return
+        x = min(max(anchor.center().x() - width // 2, bounds.left()), bounds.right() - width + 1)
+        self.setGeometry(x, y, width, height)
+        self.owner = owner
+        if owner is not window:
+            owner.installEventFilter(self)
+        self.raise_()
+        self.show()
+        if duration:
+            self.expiry.start(duration)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Hide, QEvent.Resize, QEvent.WindowDeactivate) or (
+            watched is self.owner
+            and event.type() in (QEvent.Leave, QEvent.FocusOut, QEvent.MouseButtonPress)
+        ):
+            self.dismiss()
+        return False
+
+
+def show_hint(owner, text, area=None, *, duration=0):
+    if not text or not owner.isVisible():
+        return
+    window = owner.window()
+    hint = window.findChild(Hint, options=Qt.FindDirectChildrenOnly) or Hint(window)
+    hint.present(owner, text, area, duration)
+
+
+def hide_hint(owner):
+    hint = owner.window().findChild(Hint, options=Qt.FindDirectChildrenOnly)
+    if hint is not None and hint.owner is owner:
+        hint.dismiss()
+
+
 class Action(QPushButton):
     def __init__(self, name, title, callback):
         super().__init__()
@@ -92,14 +173,20 @@ class Action(QPushButton):
         self.setToolTip(title)
         self.setIcon(icon(name, self.palette().buttonText().color().name()))
 
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self.isEnabled():
+            show_hint(self, self.toolTip())
+
     def focusInEvent(self, event):
         super().focusInEvent(event)
         if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):
-            QToolTip.showText(self.mapToGlobal(self.rect().bottomLeft()), self.toolTip(), self)
+            show_hint(self, self.toolTip())
 
-    def focusOutEvent(self, event):
-        QToolTip.hideText()
-        super().focusOutEvent(event)
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            return True
+        return super().event(event)
 
 
 def label(text, role=""):
@@ -163,6 +250,21 @@ def stylesheet(dark):
     QPushButton#flat {{color:{focus}; padding:5px 6px;}}
     QPushButton:hover, QPushButton#action:hover, QPushButton#flat:hover {{background:{hover}; color:{ink};}}
     QPushButton#action:checked, QPushButton#flat:checked {{background:{selected}; color:{focus};}}
+    QPushButton#secondary {{color:{focus}; border-color:{focus};}}
+    QPushButton#danger {{color:{warning};}}
+    QPushButton#action:hover {{border-color:{focus};}}
+    QPushButton#categoryFilter {{min-width:122px; padding:9px 12px; text-align:center;}}
+    QPushButton#categoryFilter::menu-indicator {{image:none; width:0;}}
+    QMenu#categories {{background:{panel}; border:1px solid {border}; padding:4px;}}
+    QMenu#categories::item {{padding:6px 16px 6px 18px; border-radius:4px;}}
+    QMenu#categories::item:selected {{background:{selected};}}
+    QMenu#categories::separator {{height:1px; background:{border}; margin:4px 6px;}}
+    QMenu#categories::indicator {{width:12px; height:12px; left:8px;}}
+    QMenu#categories::indicator:unchecked {{border:1px solid {muted}; border-radius:3px;}}
+    QScrollArea, QWidget#searchBody, QWidget#settingsPage, QTabWidget::pane {{background:{bg};}}
+    QTabWidget::pane {{border:1px solid {border};}}
+    QProgressBar {{background:{panel}; border:0; border-radius:2px;}}
+    QProgressBar::chunk {{background:{focus}; border-radius:2px;}}
     QPushButton#primary {{background:{focus}; color:{primary}; border-color:{focus}; font-weight:650;}}
     QPushButton#primary:hover {{background:{button_hover};}}
     QPushButton#primary:disabled, QPushButton:disabled {{background:{panel}; color:{muted}; border-color:{border};}}
@@ -188,5 +290,8 @@ def stylesheet(dark):
     QScrollBar::handle:vertical:hover {{background:{muted};}}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{background:none;}}
-    QToolTip {{background:{ink}; color:{bg}; padding:5px; border:none;}}
+    QLabel#desktopHint, QToolTip {{
+        background:{panel}; color:{ink}; font-size:11px; padding:4px 7px;
+        border:1px solid {border}; border-radius:6px;
+    }}
     """

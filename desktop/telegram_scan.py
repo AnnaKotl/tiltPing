@@ -56,7 +56,9 @@ def record(db, ident, cfg, source, cards, now):
     alerts = []
     with db:
         for item in reversed(cards):
-            if not item.key.startswith(f"tg/{source.token}/") or not monitor.matches(cfg, item.title):
+            if not item.key.startswith(f"tg/{source.token}/") or not monitor.matches(
+                cfg, item.title
+            ):
                 continue
             if item.url and not core.valid_link("tg", item.url):
                 continue
@@ -77,7 +79,11 @@ def record(db, ident, cfg, source, cards, now):
                     "INSERT INTO tg_events VALUES(NULL,?,?,?,?,?,?,?)",
                     (ident, item.key, title, item.url, item.price, previous, now),
                 )
-                if (drop or not old) and not marks.silent(db, ident, item.key):
+                if (
+                    (drop or not old)
+                    and core.in_budget(cfg, item)
+                    and not marks.silent(db, ident, item.key)
+                ):
                     alerts.append((item.price, previous, item.url))
         db.execute("INSERT OR IGNORE INTO tg_ready VALUES(?,?)", (ident, source.token))
     return alerts
@@ -112,6 +118,14 @@ class ChatScan:
         self.pending = None
         self.next_request = 0
         self.manual = set()
+        self.discard_pending = False
+
+    def clear(self):
+        self.jobs.clear()
+        self.schedule.clear()
+        self.problem.clear()
+        self.manual.clear()
+        self.discard_pending = self.pending is not None
 
     def busy(self, token):
         return token in self.manual or any(token in batch for batch in self.jobs.values())
@@ -145,6 +159,11 @@ class ChatScan:
                 self.manual.discard(token)
 
     def tick(self, now):
+        if self.discard_pending:
+            if not self.pending[1].done():
+                return {}
+            self.pending = None
+            self.discard_pending = False
         if not self.jobs:
             self.start(now)
         reports = {}

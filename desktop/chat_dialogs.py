@@ -4,8 +4,8 @@ import re
 from io import BytesIO
 
 import segno
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -58,10 +58,28 @@ class Login(QDialog):
         box.addWidget(label(t("Вхід у Telegram"), "heading"))
         self.hint = label(
             t(
-                "Введи свої API ID та API Hash з my.telegram.org → API development tools. Далі відскануй QR-код у Telegram на телефоні."
+                "1. Увійди на my.telegram.org і відкрий API development tools. Створи застосунок, якщо списку ключів ще немає."
             )
         )
         box.addWidget(self.hint)
+        box.addLayout(
+            line(
+                button(
+                    "my.telegram.org ↗",
+                    lambda: QDesktopServices.openUrl(QUrl("https://my.telegram.org")),
+                    "flat",
+                ),
+                button(
+                    t("Інструкція Telegram ↗"),
+                    lambda: QDesktopServices.openUrl(
+                        QUrl("https://core.telegram.org/api/obtaining_api_id")
+                    ),
+                    "flat",
+                ),
+                None,
+            )
+        )
+        box.addWidget(label(t("2. Скопіюй API ID та API Hash сюди. Зберігай їх у себе."), "muted"))
         self.app_id = QLineEdit()
         self.key = QLineEdit()
         self.password = QLineEdit()
@@ -76,6 +94,14 @@ class Login(QDialog):
                 field.setEchoMode(QLineEdit.Password)
             box.addWidget(field)
         self.password.hide()
+        box.addWidget(
+            label(
+                t(
+                    "3. Отримай QR. На телефоні відкрий Telegram → Налаштування → Пристрої → Підключити пристрій."
+                ),
+                "muted",
+            )
+        )
         self.qr = QLabel()
         self.qr.setAlignment(Qt.AlignCenter)
         self.qr.hide()
@@ -121,7 +147,9 @@ class Login(QDialog):
             return
         api_id = self.app_id.text().strip()
         api_hash = self.key.text().strip()
-        if not re.fullmatch("[1-9][0-9]{0,9}", api_id) or not re.fullmatch("[0-9a-fA-F]{32}", api_hash):
+        if not re.fullmatch("[1-9][0-9]{0,9}", api_id) or not re.fullmatch(
+            "[0-9a-fA-F]{32}", api_hash
+        ):
             self.error.setText(t("Перевір API ID та 32 символи API Hash."))
             return
         if self.reader:
@@ -214,7 +242,9 @@ class Picker(QDialog):
         box.addWidget(label(t("Де шукати в Telegram"), "heading"))
         box.addWidget(
             label(
-                t("Вибери всю папку або окремі чати. Нові чати з папки автоматично не додаватимуться."),
+                t(
+                    "Вибери всю папку або окремі чати. Нові чати з папки автоматично не додаватимуться."
+                ),
                 "muted",
             )
         )
@@ -234,7 +264,9 @@ class Picker(QDialog):
         self.chats.setAccessibleName(t("Канали та групи"))
         self.chats.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.items = {}
-        for token, source in sorted(catalog.sources.items(), key=lambda pair: pair[1].title.casefold()):
+        for token, source in sorted(
+            catalog.sources.items(), key=lambda pair: pair[1].title.casefold()
+        ):
             item = QListWidgetItem(f"{source.title}   ·   {t(source.kind)}")
             item.setData(Qt.UserRole, token)
             item.setCheckState(Qt.Checked if token in self.selection else Qt.Unchecked)
@@ -260,7 +292,10 @@ class Picker(QDialog):
         if missing:
             box.addWidget(
                 label(
-                    t("Недоступні чати ({n}) буде вилучено з вибору після збереження.", n=len(missing)),
+                    t(
+                        "Недоступні чати ({n}) буде вилучено з вибору після збереження.",
+                        n=len(missing),
+                    ),
                     "warning",
                 )
             )
@@ -307,7 +342,11 @@ class Picker(QDialog):
             show = here and term in source.title.casefold()
             visible += int(show)
             item.setHidden(not show)
-        self.count.setText(t("Вибрано {n} · видно {visible}", n=len(self.selection), visible=visible))
-        self.all.setText(t("Вибрати папку") if isinstance(fid, int) and not term else t("Усі видимі"))
+        self.count.setText(
+            t("Вибрано {n} · видно {visible}", n=len(self.selection), visible=visible)
+        )
+        self.all.setText(
+            t("Вибрати папку") if isinstance(fid, int) and not term else t("Усі видимі")
+        )
         self.all.setEnabled(bool(visible))
         self.none.setEnabled(bool(visible))

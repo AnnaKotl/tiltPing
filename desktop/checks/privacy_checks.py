@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QApplication
 
 from desktop import core, network
 from desktop import telegram_scan as scan
-from desktop.chat_checks import (
+from desktop.chat_dialogs import Login
+from desktop.checks.chat_checks import (
     CATALOG,
     LINK,
     OTHER,
@@ -20,7 +21,6 @@ from desktop.chat_checks import (
     listing,
     rule,
 )
-from desktop.chat_dialogs import Login
 from desktop.window import Window
 
 

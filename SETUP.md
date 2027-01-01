@@ -8,14 +8,34 @@ Choose one route. Desktop runs on your computer without a hosting account. It do
 | --- | --- |
 | macOS package | Extract a trusted Mac build for your chip and open `tiltPing.app`. The audited Apple Silicon build targets macOS 26. Check the specific release before downloading. |
 | Windows package | Extract the entire Windows x64 ZIP. Open `tiltPing.exe` inside the extracted folder. Keep `_internal` beside it. |
-| Windows source | Install 64-bit Python 3.13 with the `py` launcher. Extract the source and double-click `Start-Windows.cmd`. The first run downloads the pinned desktop dependencies into a per-user virtual environment. |
-| macOS source | Follow [Build from source](README.md#build-from-source) in a fresh checkout. |
+| Source code | Follow [Run Desktop from source](#run-desktop-from-source) on Windows or macOS. |
 
 Local and workflow builds are test packages without publisher signing or Apple notarization. See [download verification](DISTRIBUTION.md#verify-a-download). Use a source build if your OS blocks a package. Keep security checks enabled. Compare SHA-256 against a trusted checksum before opening a downloaded build.
 
+### Run Desktop from source
+
+Download and extract a source archive from [GitHub Releases](https://github.com/AnnaKotl/tiltPing/releases)
+or clone the repository. Use the setup and license from the revision you downloaded.
+
+**Windows x64.** Install [Python 3.13](https://www.python.org/downloads/) with the `py`
+launcher. Open the extracted project folder and double-click `Start-Windows.cmd`.
+The first run installs dependencies into a per-user virtual environment.
+
+**macOS.** Install [Python 3.13](https://www.python.org/downloads/) for your Mac.
+Open Terminal in the extracted or cloned project directory. Run these commands.
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install --only-binary=:all: --no-binary=pyaes -r desktop/requirements.txt
+python desktop_app.py
+```
+
+On later runs, use `.venv/bin/python desktop_app.py` from the same directory.
+
 ### Desktop preferences
 
-Open the sliders at the bottom left. Choose **Мова → English** or **Language → Українська** and a dark or light theme. The selection is saved locally in `appearance.ini`. Language affects Desktop and newly composed personal bot alerts. Listing text, marketplace locale, currency and the hosted bot stay unchanged. To add a locale, supply a catalog alongside `desktop/english.py`, register it in `desktop/i18n.py` and run the Desktop checks.
+Open the sliders at the bottom left. Choose **Мова → English** or **Language → Українська** and **System**, **Light** or **Dark** under **Appearance**. The selection is saved locally in `appearance.ini`. Language affects Desktop and newly composed personal bot alerts. Listing text, marketplace locale, currency and the hosted bot stay unchanged. To add a locale, supply a catalog alongside `desktop/english.py`, register it in `desktop/i18n.py` and run the Desktop checks.
 
 Use **⌘N / Ctrl+N** to create a search and **F1** for help, GitHub and LinkedIn. Share copies only the repository URL. The keyword filters can be expanded when creating or editing a search.
 
@@ -23,25 +43,58 @@ Use **⌘N / Ctrl+N** to create a search and **F1** for help, GitHub and LinkedI
 
 **Without Telegram.** Start the app and choose OLX or Prom. There is no Telegram login, API key or bot requirement. On a mixed search, signing out stops the chat checks and clears chat matches. Scheduled marketplace checks and an independently paired bot continue. A chat-only search waits for sign-in. Copying or opening a link is a separate action.
 
-**Connections.** Desktop requests public listings over HTTPS from `www.olx.ua` and `prom.ua` when selected. OLX starts checked. Both sites receive the main phrases in the request URL when selected. To keep chat keywords off the sites, clear both checkboxes. The reader uses Telegram's account API to load dialogs and selected history. The optional bot uses `api.telegram.org` for pairing and delivery. Pair only a bot you control. Pairing can return other pending bot updates. In-flight sends may complete after disconnect. No tiltPing server or analytics service receives Desktop searches.
+**Connections.** Desktop requests public listings over HTTPS from `www.olx.ua` and `prom.ua` when selected. OLX starts checked. Each selected site receives up to two distinct main phrases in request URLs. To keep chat keywords off the sites, clear both checkboxes. The reader uses Telegram's account API to load dialogs and selected history. The optional bot uses `api.telegram.org` for pairing and delivery. Pair only a bot you control. Pairing can return other pending bot updates. In-flight sends may complete after disconnect. No tiltPing server or analytics service receives Desktop searches.
 
 **Local state.** The search database is unencrypted. Keep it and its backups private. The app uses [SQLite temporary storage](https://www.sqlite.org/pragma.html#pragma_temp_store) for chat matches. If memory storage cannot be confirmed, chat sign-in stays disabled. User credentials, QR images and chat results are kept out of the app's persistent data. The OS can still retain information through swap, crash reports, clipboard history or screenshots. Use a trusted computer, lock the screen when away and review active Telegram devices after an abnormal exit.
 
-**Verify locally.** In a desktop development environment, run `python -m desktop.checks -q`. [Privacy checks](desktop/privacy_checks.py) simulate HTTPS and Telegram connections, inspect SQLite files and check logout and mixed searches. [Reader tests](desktop/chat_checks.py) cover account isolation, protected posts and alert content. These tests use synthetic data. They cannot certify the OS, a third-party binary or a real account.
+**Verify locally.** In a desktop development environment, run `python -m desktop.checks -q`. [Privacy checks](desktop/checks/privacy_checks.py) simulate HTTPS and Telegram connections, inspect SQLite files and check logout and mixed searches. [Reader tests](desktop/checks/chat_checks.py) cover account isolation, protected posts and alert content. These tests use synthetic data. They cannot certify the OS, a third-party binary or a real account.
+
+### Clear local data
+
+Open **Settings → Local data** on the computer where Desktop runs.
+
+- **Clear results** removes the current marketplace and chat results and resets their scan baselines.
+  Searches, change history and listing marks stay. The next successful scan builds a silent baseline.
+- **Delete local data** permanently removes this installation's searches, price history, marks and
+  preferences, then disconnects the Telegram account and bot. Export anything you need before
+  confirming. CSV exports, backups and Telegram messages stay where they were saved. In-flight
+  sends may finish. Check Telegram **Settings → Devices** if logout could not be confirmed.
+- Both actions apply to this Desktop installation. The shared bot and the standalone reader have
+  separate data. Desktop keeps current page responses in memory during a batch. There is no
+  persistent HTTP cache to clear.
 
 ### Searches and history
 
-- Enter one or two phrases separated by commas. A title, message or caption must match at least one. **Додаткові слова** requires any one of the extra terms. **Виключити** skips a result matching any excluded term.
-- Budgets highlight prices in UAH. Over-budget and unpriced items remain visible and can trigger alerts. A recognized multi-product offer cannot trigger a price drop.
-- Choose 3–10,080 minutes for Telegram or OLX and 10–10,080 minutes with Prom. The marketplace and chat queues run independently. Searches due together share page and chat reads. The interval starts after the check finishes.
+Try one example per search. Adjust the terms to match listings you want to see.
+
+| Product | Extra keywords | Exclude |
+| --- | --- | --- |
+| iPhone 17 Pro | 256 GB, 256 ГБ | Pro Max, чохол, case |
+| MacBook Pro | M1 Pro | запчастини, for parts |
+| Nike Vomero 5 | EU 39, 39 розмір | репліка, replica |
+| TX16S | MK3, MK III | чохол, ремкомплект |
+
+
+- Enter up to six names separated by commas. Up to two distinct queries go to each selected website.
+  All local alternatives can match returned titles or chat text. Local matching ignores case, spacing
+  and punctuation. Extra keywords require one match. Any excluded keyword skips the result.
+- Minimum and maximum prices are optional and inclusive. The default budget highlights prices
+  and keeps other results visible. Strict budget displays, exports and alerts on known comparable
+  prices within the range. A drop from above the range can trigger an alert when it enters the range.
+- Pick 15 or 30 minutes, 1, 3, 6 or 12 hours, 1 day or 7 days. Previously saved valid intervals
+  remain available when editing. Website and chat scans have separate queues. Searches due together
+  share identical page and chat reads. Each queue starts one request at a time. Large batches can
+  take longer than the chosen interval.
 - A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches, price drops and increases. Increases are silent. Older entries can be unavailable now.
-- Use **+** for another search. Pause and resume it independently. Editing keywords resets both baselines. Changing the site list resets web results. Changing chat selection clears that search's Telegram matches and changes. Web event history survives edits. Deleting a search removes its local history after confirmation.
+- Use **+** for another search. The sidebar has pause, duplicate and delete actions for the selected search. A duplicate copies the search rules and starts with its own empty history. Editing keywords resets both baselines. Changing the site list resets web results. Changing chat selection clears that search's Telegram matches and changes. Web event history survives edits. Deleting a search removes its local history after confirmation.
 - **↻ Check now / Перевірити зараз** or the system Refresh shortcut queues the selected search once. It uses the usual rate limits, current session, first-scan rules and alert preferences. A busy search cannot be queued twice. Active searches count the next interval from completion. A paused search stays paused. Requests can wait for a running batch.
+- Click a column heading to sort the full result set. Use the star for favorites and the filter button or a column heading’s context menu to narrow by source or price. CSV uses the same filters and order for website rows.
+- Pause the pointer over a listing title to read it in full. Icon buttons show their labels on hover and keyboard focus.
 - Minimize to keep checking. Quitting, sleeping or shutting down stops checks. Reopen manually after a restart. Due searches run once on wake or launch. Failed pages retain their last results and retry at the next interval. There is no catch-up for listings that disappeared while offline.
 
 ### Listing controls
 
-Select a result or a change. Click a control again to undo it. The dropdown filters both tabs, whose counts show totals before filtering.
+Select a result or a change. Click a control again to undo it. The category menu filters both tabs. Select several categories to show listings that match any of them. Use **Active** or **All** to reset the selection. Tab counts show totals before filtering.
 
 | Control | Effect within this search |
 | --- | --- |
@@ -62,7 +115,7 @@ Export writes a UTF-8 CSV of the current tab and filter, including rows beyond t
 This optional Desktop reader connects directly to Telegram. It runs on the computer with the app. It does not use the hosted service, another person's API credentials or the standalone reader's session. Use an account and chats you are authorized to access. Follow Telegram's [API terms](https://core.telegram.org/api/terms) and group rules.
 
 1. Get your own **API ID** and **API Hash** under [my.telegram.org](https://my.telegram.org) → **API development tools**. See [Telegram's registration guide](https://core.telegram.org/api/obtaining_api_id). Keep the hash private.
-2. Click **Чати Telegram…** on the search form or **Увійти в Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
+2. Click **Telegram…** on the search form or **Увійти в Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
 3. Choose a folder and click **Вибрати папку** or check individual channels and groups. Filter by name to select only visible rows. Selections accumulate across folders. Review **Вибрані чати**, click **Застосувати**, then save the search. Uncheck OLX and Prom to search Telegram alone.
 4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks record new matches and price changes on the same post in **Зміни**. Only new matches and drops can trigger alerts. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
 5. Click **Вийти з акаунта** to stop the reader and clear chat results. Website checks and the bot connection are independent. On the next launch, sign in again to resume saved chats. To refresh folder membership, sign out and back in, reselect and save.
@@ -90,6 +143,17 @@ Desktop stores `searches.sqlite3` and `appearance.ini` in the current user's fol
 
 Quit before copying the database for backup. Removing the app leaves history intact. To erase local history, remove the data folder after quitting. The Windows source launcher also keeps its isolated environment there.
 
+### Sources and buying decisions
+
+tiltPing is an independent search tool. Check price, condition, seller and availability at the source
+before buying. tiltPing does not process purchases or verify sellers. A source can change, become
+unavailable or omit results from the first page. Names and listings from other services remain
+subject to their respective rights and terms.
+
+[OLX rules](https://help.olx.ua/olxuahelp/s/article/%D0%BF%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0-%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81%D1%83-olxua-V1) ·
+[Prom terms](https://prom.ua/ua/terms-of-use) · [Telegram API terms](https://core.telegram.org/api/terms) ·
+[Report a problem](https://github.com/AnnaKotl/tiltPing/issues/new/choose) · [Private security reports](SECURITY.md)
+
 ### Build and verify
 
 In a dedicated desktop environment with Python 3.13, run from the repository root on the target OS.
@@ -98,7 +162,7 @@ In a dedicated desktop environment with Python 3.13, run from the repository roo
 python -m pip install --require-hashes -r desktop/bootstrap.txt
 python -m pip install --require-hashes --no-build-isolation --only-binary=:all: --no-binary=pyaes -r desktop/build.txt
 python -m pip check
-python -m unittest -q desktop.distribution_checks
+python -m unittest -q desktop.checks.distribution_checks
 python -m desktop.checks -q
 python desktop_app.py --smoke-test
 python -m desktop.sources --fetch
@@ -111,7 +175,28 @@ The source step downloads hash-checked third-party archives to `build/sources/`.
 
 ## Standalone CLI and shared service
 
-For an existing shared bot, start with [daily operations](OPERATIONS.md). See [Hosted beta](#hosted-beta) for provisioning. Complete the [local setup](README.md#try-it-without-a-telegram-account) first. Run all commands in the project root with the virtual environment active.
+For an existing shared bot, start with [daily operations](OPERATIONS.md). See [Hosted beta](#hosted-beta)
+for provisioning. Use Python 3.11+, curl and a POSIX shell. Run commands from the project root
+with the virtual environment active.
+
+```sh
+python3 -m venv .venv-cli
+. .venv-cli/bin/activate
+python -m pip install -r requirements.txt
+cp -n watch.example.json watch.json
+python -m unittest -q
+python monitor.py --probe
+```
+
+The probe checks the public pages configured in `watch.json` and exits. It reads no Telegram
+history, sends no messages and leaves the baseline unchanged. Use the example in a clean
+checkout to probe sample searches. For the optional OLX fallback, run
+`python -m playwright install firefox` and set `SITE_BROWSER=firefox`. Prom uses HTTP only.
+On Linux, Firefox can require [additional system packages](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+
+For continuous monitoring, configure searches and pair your own bot below, then run
+`python monitor.py`. For one-shot jobs see [Scheduled scans](#scheduled-scans).
+Keep `.env`, `watch.json`, Telegram sessions and `state/` private.
 
 ## Pair a Telegram bot
 

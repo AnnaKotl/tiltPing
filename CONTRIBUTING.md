@@ -35,8 +35,9 @@ straight to a pull request.
 
 ## Run checks
 
-Use Python 3.13 and separate virtual environments for the shared code and
-Desktop. Install dependencies first. The tests use temporary state, mock
+Use Python 3.13 and separate virtual environments. The shared tests are in
+`tests/`, Desktop checks in `desktop/checks/` and the scheduler test in
+`scheduler/test.mjs`. Install dependencies first. The tests use temporary state, mock
 services and local connections. No live account, deployment or notification
 is needed.
 
@@ -57,7 +58,7 @@ packaging unless your change needs those steps.
 
 ```sh
 python -m desktop.checks -q
-python -m unittest -q desktop.distribution_checks
+python -m unittest -q desktop.checks.distribution_checks
 python desktop_app.py --smoke-test
 ```
 
