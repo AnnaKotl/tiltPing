@@ -80,9 +80,16 @@ class PriceDelegate(QStyledItemDelegate):
         if budget_state == "above":
             font.setBold(False)
             painter.setFont(font)
+        if not amount:
+            font.setBold(False)
+            font.setPixelSize(13)
+            painter.setFont(font)
+            painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         align = Qt.AlignRight | Qt.AlignVCenter
         painter.drawText(
-            rect.translated(0, -9 if has_delta or new else 0), align, core.price(amount)
+            rect.translated(0, -9 if has_delta or new else 0),
+            align,
+            core.price(amount) if amount else "—",
         )
         font.setPixelSize(11)
         font.setBold(False)

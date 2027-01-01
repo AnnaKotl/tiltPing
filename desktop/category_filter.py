@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QMenu, QPushButton
 
 from desktop import marks
 from desktop.i18n import t
+from desktop.ui import paint_chevron
 
 
 class CategoryMenu(QMenu):
@@ -63,6 +64,18 @@ class CategoryFilter(QPushButton):
                 self.menu_widget.addSeparator()
         self.set_categories(("active",))
 
+    def sizeHint(self):
+        size = super().sizeHint()
+        # Reserve equal space on both sides so the caption stays centered.
+        metrics = self.fontMetrics()
+        widest = max(metrics.horizontalAdvance(a.text()) for a in self.options.values())
+        size.setWidth(max(150, widest + 52))
+        return size
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        paint_chevron(self)
+
     def choose(self, category, checked):
         if category in ("active", "all"):
             self.set_categories((category,))
@@ -80,7 +93,7 @@ class CategoryFilter(QPushButton):
             action.setChecked(key in categories)
         titles = [self.options[key].text() for key in categories]
         summary = titles[0] if len(titles) == 1 else t("Категорії · {n}", n=len(titles))
-        self.setText(summary + "  ▾")
+        self.setText(summary)
         self.setAccessibleDescription(", ".join(titles))
         self.setToolTip(", ".join(titles))
         if categories != self.categories:

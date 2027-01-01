@@ -5,7 +5,7 @@ from io import BytesIO
 
 import segno
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QPainter, QPixmap
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from desktop.i18n import t
 from desktop.telegram_reader import Catalog, Failure, Reader
-from desktop.ui import button, icon, label, line
+from desktop.ui import button, label, line, paint_chevron
 
 
 def qr_image(url):
@@ -221,11 +221,7 @@ class Login(QDialog):
 class FolderBox(QComboBox):
     def paintEvent(self, event):
         super().paintEvent(event)
-        painter = QPainter(self)
-        icon("down", self.palette().text().color().name()).paint(
-            painter, self.width() - 24, self.height() // 2 - 8, 16, 16
-        )
-        painter.end()
+        paint_chevron(self)
 
 
 class Picker(QDialog):

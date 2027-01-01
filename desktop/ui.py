@@ -1,7 +1,7 @@
 """Desktop controls shared by the search list and editor."""
 
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -56,6 +56,13 @@ def icon(name, color):
     )
     pixmap.loadFromData(svg.encode(), "SVG")
     return QIcon(pixmap)
+
+
+def paint_chevron(widget):
+    with QPainter(widget) as painter:
+        icon("down", widget.palette().text().color().name()).paint(
+            painter, widget.width() - 24, widget.height() // 2 - 8, 16, 16
+        )
 
 
 class DesktopStyle(QProxyStyle):
