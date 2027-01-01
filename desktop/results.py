@@ -7,6 +7,7 @@ from PySide6.QtGui import (
     QFontDatabase,
     QKeySequence,
     QPainter,
+    QPen,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -50,6 +51,11 @@ def interval(minutes):
 
 
 PRICE = Qt.UserRole + 2
+
+
+def percent_change(previous, amount):
+    percent = abs(amount - previous) * 100 / previous
+    return f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
 
 
 class PriceDelegate(QStyledItemDelegate):
@@ -103,10 +109,32 @@ class PriceDelegate(QStyledItemDelegate):
         painter.setFont(font)
         painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         if has_delta:
-            delta = core.price_delta(previous, amount)
-            if painter.fontMetrics().horizontalAdvance(delta) > rect.width():
-                delta = "…"
-            painter.drawText(rect.translated(0, 10), align, delta)
+            metrics = painter.fontMetrics()
+            old = core.price(previous)
+            compact = f"{previous:,}".replace(",", " ")
+            percent = f"({percent_change(previous, amount)})"
+            # Keep the direction visible even if only one detail fits.
+            detail = next(
+                (
+                    text
+                    for text in (f"{percent}  {old}", f"{percent} {compact}", old, percent)
+                    if metrics.horizontalAdvance(text) + 14 <= rect.width()
+                ),
+                "…",
+            )
+            painter.drawText(rect.translated(0, 10), align, detail)
+            down = amount < previous
+            color = (
+                ("#51dc95" if dark else "#087445") if down else ("#ff8689" if dark else "#b32c37")
+            )
+            x = rect.right() - metrics.horizontalAdvance(detail) - 9
+            y = rect.center().y() + 10
+            direction = 1 if down else -1
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(QColor(color), 1.35))
+            painter.drawLine(x, y - 5 * direction, x, y + 5 * direction)
+            for side in (-1, 1):
+                painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
         elif new:
             painter.drawText(rect.translated(0, 10), align, t("Нове"))
         painter.restore()
@@ -362,8 +390,7 @@ class Results(QTableWidget):
                     budget = t(BUDGET_TEXT[budget_state]) if budget_state in BUDGET_TEXT else ""
                     delta = core.price_delta(row["previous"], item.price)
                     if delta:
-                        percent = abs(item.price - row["previous"]) * 100 / row["previous"]
-                        magnitude = f"{percent:.1f}%" if percent >= 0.1 else "<0.1%"
+                        magnitude = percent_change(row["previous"], item.price)
                         value = f"{value}  {delta} · {magnitude}"
                     cell.setToolTip(" · ".join(filter(None, (value, budget))))
                     cell.setData(Qt.AccessibleTextRole, cell.toolTip())
