@@ -265,6 +265,10 @@ def stylesheet(dark):
     QPushButton#flat {{color:{focus}; padding:5px 6px;}}
     QPushButton:hover, QPushButton#action:hover, QPushButton#flat:hover {{background:{hover}; color:{ink};}}
     QPushButton#action:checked, QPushButton#flat:checked {{background:{selected}; color:{focus};}}
+    QPushButton#introStep {{background:transparent; color:{ink}; text-align:left; padding:3px 0 3px 30px; border:1px solid transparent; font-size:14px; font-weight:600;}}
+    QPushButton#introStep:checked, QPushButton#introStep:hover {{color:{focus};}}
+    QPushButton#introStep:focus {{border-color:{focus};}}
+    QLabel#introExample {{font-size:12px; font-weight:550;}}
     QPushButton#tag {{color:{focus}; background:{selected}; border:0; padding:5px 8px; font-size:12px;}}
     QPushButton#tag:hover {{background:{hover};}}
     QPushButton#secondary {{color:{focus}; border-color:{focus};}}

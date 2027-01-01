@@ -216,6 +216,37 @@ class Workspace(unittest.TestCase):
             )
         )
 
+    def test_welcome_timeline_and_manual_navigation(self):
+        from desktop.welcome import Welcome
+
+        dialog = Welcome(None)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.position, 0)
+        self.assertTrue(dialog.steps[0].isChecked())
+        if dialog.pause.isHidden():
+            self.assertFalse(dialog.timer.isActive())
+            dialog.steps[1].click()
+            self.assertEqual(dialog.position, 1)
+            return
+        for index in (1, 2):
+            dialog.timer.timeout.emit()
+            dialog.motion.setCurrentTime(dialog.motion.duration() // 2)
+            self.assertAlmostEqual(dialog.position, index - 0.5)
+            dialog.motion.setCurrentTime(dialog.motion.duration())
+            self.assertEqual(dialog.position, index)
+        dialog.timer.timeout.emit()
+        self.assertEqual(dialog.position, 0)
+        dialog.steps[1].click()
+        self.assertFalse(dialog.timer.isActive())
+        self.assertEqual(dialog.position, 1)
+        self.assertEqual([b.isChecked() for b in dialog.steps], [False, True, False])
+        dialog.pause.click()
+        self.assertTrue(dialog.timer.isActive())
+        dialog.timer.timeout.emit()
+        dialog.pause.click()
+        self.assertFalse(dialog.timer.isActive())
+        self.assertEqual(dialog.position, 2)
+
     def test_catalog(self):
         for lang, catalog in i18n.CATALOGS.items():
             if lang == "uk":
