@@ -65,6 +65,8 @@ def main():
                 return 1
             QTimer.singleShot(250, window.close)
         window.show()
+        if not smoke and not window.ident and not settings.value("introduced",False,type=bool):
+            QTimer.singleShot(0,window.welcome)
         return app.exec()
     finally:
         db.close()

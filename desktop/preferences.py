@@ -147,6 +147,7 @@ class Guide(QDialog):
         box.addLayout(
             line(
                 button(t("Приватність ↗"), lambda: QDesktopServices.openUrl(QUrl(PRIVACY)), "flat"),
+                button(t("Знайомство"),parent.welcome,"flat"),
                 button("LinkedIn ↗", lambda: QDesktopServices.openUrl(QUrl(LINKEDIN)), "flat"),
                 None,
             )

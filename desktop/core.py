@@ -58,7 +58,7 @@ def criteria(
     if low and high and low > high:
         raise ValueError(t("Мінімальна ціна має бути не більшою за максимальну."))
     rule = {
-        "name": ", ".join(words),
+        "name": words[0],
         "any": words,
         "sources": sources,
         "minutes": minutes,
@@ -102,6 +102,30 @@ def budget_label(cfg):
     else:
         return ""
     return text + (" · " + t("Строгий бюджет") if cfg.get("strict_budget") else "")
+
+
+def notification_rules(cfg):
+    return cfg.get(
+        "notify",
+        {"new": True, "drop": True, "enter": False, "within": bool(cfg.get("strict_budget"))},
+    )
+
+
+def should_notify(cfg, item, previous, is_new):
+    rules = notification_rules(cfg)
+    inside = budget_status(cfg, item.price, not monitor.group_price(cfg, item.title)) == "within"
+    if rules["within"] and any(budget_bounds(cfg)) and not inside:
+        return False
+    if is_new:
+        return rules["new"]
+    return bool(
+        previous
+        and item.price
+        and (
+            (rules["drop"] and previous > item.price)
+            or (rules["enter"] and inside and budget_status(cfg, previous) in ("below", "above"))
+        )
+    )
 
 
 def in_budget(cfg, item):
@@ -191,6 +215,7 @@ def save(db, cfg, ident=None):
         "strict_budget",
         "chats",
         "chat_alerts",
+        "notify",
     }
     if set(cfg) - allowed or any(
         not re.fullmatch("[0-9a-f]{64}", token) for token in cfg.get("chats", ())
@@ -289,7 +314,7 @@ def apply(db, token, results, now, *, once=False):
             old = db.execute(
                 "SELECT tracked FROM listings WHERE watch=? AND key=?", (ident, key)
             ).fetchone()
-            drop, tracked = monitor.price_change(cfg, item, old)
+            _, tracked = monitor.price_change(cfg, item, old)
             db.execute(
                 "INSERT OR REPLACE INTO listings VALUES(?,?,?,?,?,?,?)",
                 (ident, key, item.title, item.url, item.price, tracked, now),
@@ -302,10 +327,8 @@ def apply(db, token, results, now, *, once=False):
                               VALUES(?,?,?,?,?,?,?)""",
                     (ident, key, item.title, item.url, item.price, previous, now),
                 )
-                if (
-                    (drop or not old)
-                    and in_budget(cfg, item)
-                    and not marks.silent(db, ident, item.key)
+                if should_notify(cfg, item, previous, not old) and not marks.silent(
+                    db, ident, item.key
                 ):
                     alerts.append((item, previous))
         if (

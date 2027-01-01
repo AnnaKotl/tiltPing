@@ -414,6 +414,16 @@ class Window(Workspace, QWidget):
             self.timer.start(700)
         return True
 
+    def welcome(self):
+        from desktop.welcome import Welcome
+        dialog=Welcome(self)
+        dialog.exec()
+        dialog.deleteLater()
+        if self.settings:
+            self.settings.setValue("introduced",True)
+        if not self.ident:
+            self.first.terms.setFocus()
+
     def help(self):
         guide = preferences.Guide(self)
         guide.exec()
@@ -756,6 +766,11 @@ class Window(Workspace, QWidget):
                 self.first.errors[field].clear()
             self.first.message.clear()
             self.first.reset_chats()
+            self.first.alias.clear()
+            for key,check in self.first.notify.items():
+                check.setChecked(key in ("new","drop"))
+            self.first.alert_button.setChecked(False)
+            self.first.sync_alerts()
             self.first.strict.setChecked(False)
             self.first.advanced.setChecked(False)
             self.first.expand()

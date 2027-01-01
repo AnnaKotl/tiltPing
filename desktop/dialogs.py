@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QHBoxLayout,
+    QGridLayout,
     QLineEdit,
     QScrollArea,
     QSizePolicy,
@@ -17,6 +18,7 @@ import searches
 from desktop import core, network
 from desktop.chat_dialogs import FolderBox, Picker
 from desktop.i18n import t
+from desktop.keywords import Keywords
 from desktop.runner import background
 from desktop.ui import button, label, line
 
@@ -70,7 +72,7 @@ class SearchForm(QWidget):
         body.setObjectName("searchBody")
         body.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         box = QVBoxLayout(body)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
@@ -101,48 +103,53 @@ class SearchForm(QWidget):
         box.addSpacing(5)
         cfg = cfg or {}
         self.errors = {}
+        self.alias = QLineEdit()
+        self.alias.setAccessibleName(t("Назва пошуку"))
+        self.alias.setMaxLength(64)
+        self.alias.setPlaceholderText(t("Назва пошуку · за замовчуванням перша фраза"))
+        if cfg and cfg["name"] not in (cfg["any"][0], ", ".join(cfg["any"])):
+            self.alias.setText(cfg["name"])
         self.terms = self.field(
             box, t("Назва товару"), ", ".join(cfg.get("any", [])), t("Наприклад, iPhone 17 Pro")
         )
         box.addWidget(
             label(
-                t("Варіанти через кому. Регістр і пробіли для локального збігу не важливі."),
+                t("Enter або кома додає фразу. На сайти надсилаємо до двох перших різних запитів."),
                 "muted",
             )
         )
+        box.addWidget(self.alias)
         box.addSpacing(6)
-        fields = QHBoxLayout()
-        fields.setSpacing(18)
-        box.addLayout(fields)
-        left, right = QVBoxLayout(), QVBoxLayout()
-        left.setSpacing(5)
-        right.setSpacing(5)
-        fields.addLayout(left, 1)
-        fields.addLayout(right, 1)
-        ranges = QHBoxLayout()
-        left.addWidget(label(t("Бюджет, грн"), "section"))
-        left.addLayout(ranges)
-        low, high = QVBoxLayout(), QVBoxLayout()
-        low.setSpacing(3)
-        high.setSpacing(3)
-        ranges.addLayout(low, 1)
-        ranges.addLayout(high, 1)
-        self.minimum_price = self.field(
-            low, t("Від, грн"), str(cfg.get("minimum_uah") or ""), t("Від")
-        )
-        self.budget = self.field(high, t("До, грн"), str(cfg.get("budget_uah") or ""), t("До"))
-        self.strict = QCheckBox(t("Строгий бюджет"))
-        self.strict.setChecked(bool(cfg.get("strict_budget")))
-        self.strict.setToolTip(t("Показує й сповіщає лише про відомі ціни в заданих межах."))
-        left.addWidget(self.strict)
-        self.terms.setToolTip(self.tip)
+        price_row = QGridLayout()
+        price_row.setHorizontalSpacing(10)
+        price_row.setVerticalSpacing(5)
+        box.addLayout(price_row)
+        for i, title in enumerate((t("Від, грн"), t("До, грн"), t("Інтервал перевірок"))):
+            price_row.addWidget(label(title, "section"), 0, i)
+            price_row.setColumnStretch(i, 2 if i == 2 else 1)
+        for i, (key, title) in enumerate(
+            (("minimum_uah", t("Від, грн")), ("budget_uah", t("До, грн")))
+        ):
+            field = QLineEdit(str(cfg.get(key) or ""))
+            field.setPlaceholderText(t("Від") if not i else t("До"))
+            field.setAccessibleName(title)
+            field.setFixedHeight(40)
+            price_row.addWidget(field, 1, i)
+            self.errors[field] = label("", "warning")
+            self.errors[field].hide()
+            price_row.addWidget(self.errors[field], 2, i)
+        self.minimum_price, self.budget = list(self.errors)[1:]
         self.interval = IntervalBox(cfg.get("minutes", 15))
         self.interval.setFixedHeight(40)
         self.interval.setAccessibleName(t("Інтервал перевірок"))
-        right.addWidget(label(t("Інтервал перевірок"), "section"))
-        right.addSpacing(left.itemAt(0).widget().sizeHint().height() + 1)
-        right.addWidget(self.interval)
-        right.addStretch()
+        price_row.addWidget(self.interval, 1, 2)
+        self.strict = QCheckBox(t("Показувати лише в бюджеті"))
+        self.strict.setChecked(bool(cfg.get("strict_budget")))
+        self.strict.setToolTip(
+            t("Приховує ціни поза межами й невідомі ціни. Сповіщення налаштовуються окремо.")
+        )
+        box.addWidget(self.strict)
+        self.terms.setToolTip(self.tip)
         self.filters = QWidget()
         filters_box = QVBoxLayout(self.filters)
         filters_box.setContentsMargins(0, 0, 0, 0)
@@ -189,10 +196,38 @@ class SearchForm(QWidget):
         for check in self.sources.values():
             check.toggled.connect(self.update_chats)
         self.update_chats()
-        box.addLayout(line(*self.sources.values(), self.choose, self.clear_chats, None))
+        planned = label(t("Rozetka · у планах"), "muted")
+        planned.setEnabled(False)
+        box.addLayout(line(*self.sources.values(), self.choose, self.clear_chats, None, planned))
         box.addWidget(self.destination)
         box.addLayout(line(self.advanced, None))
         box.addWidget(self.filters)
+        self.notify = {}
+        self.alert_box = QWidget()
+        options = QVBoxLayout(self.alert_box)
+        options.setContentsMargins(0, 0, 0, 0)
+        for key, title in (
+            ("new", t("Нові оголошення")),
+            ("drop", t("Зниження ціни")),
+            ("enter", t("Входження в бюджет")),
+            ("within", t("Сповіщати лише в бюджеті")),
+        ):
+            check = QCheckBox(title)
+            check.setChecked(core.notification_rules(cfg)[key])
+            self.notify[key] = check
+            check.toggled.connect(self.sync_alerts)
+        options.addLayout(line(self.notify["new"], self.notify["drop"], None))
+        options.addLayout(line(self.notify["enter"], self.notify["within"], None))
+        self.alert_box.hide()
+        self.alert_button = button("", self.sync_alerts, "flat")
+        self.alert_button.setCheckable(True)
+        for field in (self.budget, self.minimum_price):
+            field.textChanged.connect(self.sync_alerts)
+        self.sync_alerts()
+        box.addLayout(line(self.alert_button, None))
+        box.addWidget(self.alert_box)
+        self.advanced.clicked.connect(self.scroll_options)
+        self.alert_button.clicked.connect(self.scroll_options)
         self.message = label("", "warning")
         self.message.setFixedHeight(17)
         self.terms.setFocus()
@@ -206,12 +241,37 @@ class SearchForm(QWidget):
         frame.addLayout(line(None, button(t("Скасувати"), cancel), ok) if cancel else line(ok))
         for field in self.errors:
             field.returnPressed.connect(self.submit)
-            field.textEdited.connect(lambda _, f=field: self.errors[f].clear())
+            field.textEdited.connect(lambda _, f=field: self.field_error(f, ""))
         self.setTabOrder(self.interval, self.strict)
         self.setTabOrder(self.strict, self.sources["olx"])
         self.setTabOrder(self.clear_chats, self.advanced)
         self.setTabOrder(self.advanced, self.require)
         self.setTabOrder(self.require, self.exclude)
+
+    def scroll_options(self):
+        target = self.alert_box if self.alert_button.isChecked() else self.filters
+        if not target.isHidden():
+            QTimer.singleShot(0, target, lambda: self.scroll.ensureWidgetVisible(target))
+
+    def sync_alerts(self):
+        budget = bool(self.budget.text().strip() or self.minimum_price.text().strip())
+        self.strict.setEnabled(budget)
+        self.notify["within"].setEnabled(budget)
+        self.notify["enter"].setEnabled(budget)
+        show = self.alert_button.isChecked()
+        self.alert_box.setVisible(show)
+        selected = [
+            c.text()
+            for k, c in self.notify.items()
+            if k != "within" and c.isChecked() and c.isEnabled()
+        ]
+        self.alert_button.setText(
+            ("−   " if show else "+   ")
+            + t("Сповіщення")
+            + " · "
+            + (str(len(selected)) if selected else t("Вимкнено"))
+        )
+        self.alert_button.setToolTip(", ".join(selected))
 
     def explain(self):
         from PySide6.QtWidgets import QMessageBox
@@ -234,10 +294,15 @@ class SearchForm(QWidget):
             self.chat_alerts,
             self.advanced.isChecked(),
             self.strict.isChecked(),
+            self.alias.text(),
+            [c.isChecked() for c in self.notify.values()],
         )
 
     def restore(self, draft):
-        fields, minutes, sites, self.chats, self.chat_alerts, expanded, strict = draft
+        fields, minutes, sites, self.chats, self.chat_alerts, expanded, strict, name, rules = draft
+        self.alias.setText(name)
+        for c, value in zip(self.notify.values(), rules):
+            c.setChecked(value)
         for field, text in zip(self.errors, fields):
             field.setText(text)
         for key, check in self.sources.items():
@@ -284,7 +349,8 @@ class SearchForm(QWidget):
         picker.deleteLater()
 
     def field(self, box, title, value, hint):
-        field = QLineEdit(value)
+        field = Keywords(6 if not self.errors else 12)
+        field.setText(value)
         field.setFixedHeight(40)
         field.setAccessibleName(title)
         field.setPlaceholderText(hint)
@@ -292,11 +358,22 @@ class SearchForm(QWidget):
         name.setBuddy(field)
         box.addWidget(name)
         box.addWidget(field)
+        box.addWidget(field.chips)
         error = label("", "warning")
-        error.setFixedHeight(16)
+        error.hide()
+        error.setWordWrap(True)
         self.errors[field] = error
+        field.invalid.connect(lambda msg: self.field_error(field, msg))
+        if value:
+            field.commit()
         box.addWidget(error)
         return field
+
+    def field_error(self, field, msg):
+        error = self.errors.get(field)
+        if error is not None:
+            error.setText(msg)
+            error.setVisible(bool(msg))
 
     def minimum(self):
         value = 10 if self.sources["prom"].isChecked() else 3
@@ -305,10 +382,14 @@ class SearchForm(QWidget):
     def submit(self):
         for error in self.errors.values():
             error.clear()
+            error.hide()
         self.message.clear()
         for field, error in self.errors.items():
             if field is not self.terms and not field.text().strip():
                 continue
+            if isinstance(field, Keywords) and not field.commit():
+                field.setFocus()
+                return
             try:
                 if field in (self.budget, self.minimum_price):
                     searches.budget(field.text())
@@ -320,6 +401,7 @@ class SearchForm(QWidget):
                 if field in (self.require, self.exclude):
                     self.advanced.setChecked(True)
                     self.expand()
+                error.show()
                 error.setText(
                     t("Від 1 до 9 999 999 грн")
                     if field in (self.budget, self.minimum_price)
@@ -346,6 +428,11 @@ class SearchForm(QWidget):
             self.message.setText(str(error))
             self.sources["olx"].setFocus()
             return
+        if self.alias.text().strip():
+            cfg["name"] = self.alias.text().strip()
+        cfg["notify"] = {
+            key: check.isEnabled() and check.isChecked() for key, check in self.notify.items()
+        }
         self.saved.emit(cfg)
 
 
@@ -358,10 +445,21 @@ class SearchDialog(QDialog):
         self.form = SearchForm(cfg, self.reject, parent.connect_reader, copying=copying)
         self.form.saved.connect(self.save)
         box.addWidget(self.form)
-        self.resize(550, 650)
+        self.initial = self.form.draft()
+        self.resize(580, 710)
         screen = self.screen()
         if screen:
             self.setMaximumHeight(max(320, screen.availableGeometry().height() - 54))
+
+    def reject(self):
+        if self.initial != self.form.draft():
+            from desktop.window import confirm
+
+            if not confirm(
+                self, t("Відхилити зміни?"), t("Незбережені умови пошуку буде втрачено.")
+            ):
+                return
+        super().reject()
 
     def save(self, cfg):
         self.cfg = cfg

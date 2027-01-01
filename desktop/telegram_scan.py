@@ -65,7 +65,7 @@ def record(db, ident, cfg, source, cards, now):
             old = db.execute(
                 "SELECT tracked FROM tg_listings WHERE watch=? AND key=?", (ident, item.key)
             ).fetchone()
-            drop, tracked = monitor.price_change(cfg, item, old)
+            _, tracked = monitor.price_change(cfg, item, old)
             text = re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", " ".join(item.title.split()))
             title = f"{source.title} · {text[:200]}"
             db.execute(
@@ -79,10 +79,8 @@ def record(db, ident, cfg, source, cards, now):
                     "INSERT INTO tg_events VALUES(NULL,?,?,?,?,?,?,?)",
                     (ident, item.key, title, item.url, item.price, previous, now),
                 )
-                if (
-                    (drop or not old)
-                    and core.in_budget(cfg, item)
-                    and not marks.silent(db, ident, item.key)
+                if core.should_notify(cfg, item, previous, not old) and not marks.silent(
+                    db, ident, item.key
                 ):
                     alerts.append((item.price, previous, item.url))
         db.execute("INSERT OR IGNORE INTO tg_ready VALUES(?,?)", (ident, source.token))

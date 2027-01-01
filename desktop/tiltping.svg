@@ -2,4 +2,6 @@
   <rect x="8" y="8" width="112" height="112" rx="25" fill="#101921"/>
   <path d="M29 48h27l9 24 11-38 10 42" stroke="#f5f5f7" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" fill="none" transform="rotate(15 64 64)"/>
   <circle cx="86" cy="98" r="8" fill="#48e6ec"/>
+  <rect x="63" y="91" width="59" height="23" rx="6" fill="#48e6ec"/>
+  <path d="M70 97v11h5q6 0 2-5 4-6-2-6h-5m0 5h6M91 97h-8v11h8m-8-6h7m4-5h9m-4 0v11m6 0 5-11 5 11m-8-4h6" stroke="#101921" stroke-width="2.4" fill="none"/>
 </svg>
