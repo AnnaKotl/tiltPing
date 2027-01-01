@@ -106,12 +106,10 @@ class Window(Workspace, QWidget):
         side.setContentsMargins(16, 22, 16, 18)
         side.setSpacing(11)
         self.add = Action("plus", t("Новий пошук"), self.create)
-        self.logo = label("")
-        self.logo.setFixedSize(30, 30)
         brand = label("tiltPing", "brand")
         badge = label("BETA", "beta")
         self.collapse = Action("panel", t("Згорнути панель"), self.toggle_sidebar)
-        side.addLayout(line(self.logo, brand, badge, None, self.add, self.collapse))
+        side.addLayout(line(brand, badge, None, self.add, self.collapse))
         self.rail = QWidget()
         rail = QVBoxLayout(self.rail)
         rail.setContentsMargins(0, 0, 0, 0)
@@ -145,7 +143,6 @@ class Window(Workspace, QWidget):
         side.addWidget(tools)
         side = lower
         self.expanded_widgets = [
-            self.logo,
             brand,
             badge,
             self.watches_label,
@@ -345,7 +342,6 @@ class Window(Workspace, QWidget):
     def apply_theme(self):
         self.login.setIcon(icon("plane", accent(self.dark)))
         self.tg.setIcon(icon("bell", accent(self.dark)))
-        self.logo.setPixmap(icon("pulse", accent(self.dark)).pixmap(30, 30))
         self.setStyleSheet(stylesheet(self.dark))
         for action in self.findChildren(Action):
             action.ensurePolished()
