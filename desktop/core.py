@@ -141,7 +141,7 @@ def clear_data(db, *, reset=False):
         if reset:
             db.execute("DELETE FROM watches")
         else:
-            for table in ("listings", "ready", "tg_listings", "tg_ready"):
+            for table in ("listings", "checks", "ready", "tg_listings", "tg_ready"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("UPDATE watches SET rev=rev+1,due=0,checked=0,status=''")
 
@@ -182,6 +182,9 @@ def database(path):
           id INTEGER PRIMARY KEY AUTOINCREMENT, cfg TEXT NOT NULL,
           active INTEGER DEFAULT 1, rev INTEGER DEFAULT 0, due INTEGER DEFAULT 0,
           checked INTEGER DEFAULT 0, status TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS checks(
+          watch INTEGER REFERENCES watches ON DELETE CASCADE, site TEXT, success INTEGER, attempt INTEGER,
+          PRIMARY KEY(watch,site));
         CREATE TABLE IF NOT EXISTS ready(
           watch INTEGER REFERENCES watches ON DELETE CASCADE, url TEXT,
           PRIMARY KEY(watch,url));
@@ -231,6 +234,7 @@ def save(db, cfg, ident=None):
 
             forget(db, ident)
         if any(old[k] != cfg[k] for k in ("any", "require", "exclude", "sources")):
+            db.execute("DELETE FROM checks WHERE watch=?", (ident,))
             db.execute("DELETE FROM ready WHERE watch=?", (ident,))
             db.execute("DELETE FROM listings WHERE watch=?", (ident,))
         db.execute(
@@ -310,6 +314,19 @@ def apply(db, token, results, now, *, once=False):
                 ):
                     cards[item.key] = (item, ready)
             db.execute("INSERT OR IGNORE INTO ready VALUES(?,?)", (ident, url))
+        for site in cfg["sources"]:
+            pages = [
+                items
+                for (src, url), items in results.items()
+                if site == src and (src, url) in allowed_pages
+            ]
+            if pages:
+                success = now if all(batch is not None for batch in pages) else None
+                db.execute(
+                    """INSERT INTO checks VALUES(?,?,?,?) ON CONFLICT(watch,site)
+                    DO UPDATE SET attempt=excluded.attempt,success=coalesce(excluded.success,checks.success)""",
+                    (ident, site, success, now),
+                )
         for key, (item, ready) in cards.items():
             old = db.execute(
                 "SELECT tracked FROM listings WHERE watch=? AND key=?", (ident, key)

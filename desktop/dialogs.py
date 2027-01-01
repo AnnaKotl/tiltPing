@@ -1,7 +1,7 @@
 import secrets
 from time import monotonic
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -20,7 +20,16 @@ from desktop.chat_dialogs import FolderBox, Picker
 from desktop.i18n import t
 from desktop.keywords import Keywords
 from desktop.runner import background
-from desktop.ui import button, label, line
+from desktop.ui import button, label, line, show_hint
+
+
+class Upcoming(QCheckBox):
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        show_hint(self, self.toolTip())
+
+    def event(self, event):
+        return True if event.type() == QEvent.ToolTip else super().event(event)
 
 
 class IntervalBox(FolderBox):
@@ -196,9 +205,13 @@ class SearchForm(QWidget):
         for check in self.sources.values():
             check.toggled.connect(self.update_chats)
         self.update_chats()
-        planned = label(t("Rozetka · у планах"), "muted")
-        planned.setEnabled(False)
-        box.addLayout(line(*self.sources.values(), self.choose, self.clear_chats, None, planned))
+        self.rozetka = Upcoming("Rozetka")
+        self.rozetka.setEnabled(False)
+        self.rozetka.setToolTip(t("Незабаром"))
+        self.rozetka.setAccessibleDescription(self.rozetka.toolTip())
+        box.addLayout(
+            line(*self.sources.values(), self.rozetka, self.choose, self.clear_chats, None)
+        )
         box.addWidget(self.destination)
         box.addLayout(line(self.advanced, None))
         box.addWidget(self.filters)

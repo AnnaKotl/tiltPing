@@ -64,6 +64,8 @@ def main():
             if window.ident != ident:
                 return 1
             QTimer.singleShot(250, window.close)
+        if not smoke:
+            window.enable_tray()
         window.show()
         if not smoke and not window.ident and not settings.value("introduced",False,type=bool):
             QTimer.singleShot(0,window.welcome)

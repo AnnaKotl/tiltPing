@@ -293,6 +293,8 @@ def stylesheet(dark):
     QComboBox QAbstractItemView {{color:{ink};background:{panel};selection-background-color:{selected};selection-color:{ink};}}
     QComboBox::drop-down {{width:22px; border:0;}}
     QComboBox::down-arrow {{image:none;}}
+    QCheckBox:disabled {{color:{muted};}}
+    QCheckBox::indicator:unchecked:disabled {{background:{panel};border:1px solid {border};}}
     QCheckBox {{spacing:7px; border:1px solid transparent;}}
     QCheckBox::indicator:unchecked, QListWidget::indicator:unchecked {{width:15px; height:15px; border:1px solid {muted}; border-radius:3px; background:{bg};}}
     QLineEdit,QSpinBox {{placeholder-text-color:{muted};}}

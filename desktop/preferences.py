@@ -2,9 +2,9 @@
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QDialog, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QTabWidget, QVBoxLayout, QWidget
 
-from desktop import i18n
+from desktop import i18n, updates
 from desktop.chat_dialogs import FolderBox
 from desktop.i18n import t
 from desktop.ui import button, label, line
@@ -19,7 +19,7 @@ class Settings(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle(t("Налаштування"))
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(695)
         self.reset_done = False
         box = QVBoxLayout(self)
         box.setContentsMargins(24, 24, 24, 24)
@@ -30,8 +30,64 @@ class Settings(QDialog):
         appearance, data = QWidget(), QWidget()
         appearance.setObjectName("settingsPage")
         data.setObjectName("settingsPage")
-        tabs.addTab(appearance, t("Вигляд"))
-        tabs.addTab(data, t("Локальні дані"))
+        alerts, connections = QWidget(), QWidget()
+        for page, title in [
+            (appearance, t("Загальні")),
+            (alerts, t("Сповіщення")),
+            (connections, t("Підключення")),
+            (data, t("Дані та приватність")),
+        ]:
+            page.setObjectName("settingsPage")
+            tabs.addTab(page, title)
+
+        def pref(key, default):
+            return (
+                parent.settings.value(key, default, type=type(default))
+                if parent.settings
+                else default
+            )
+
+        notify = QVBoxLayout(alerts)
+        self.notifications = QCheckBox(t("Системні сповіщення"))
+        self.notifications.setChecked(pref("notifications", True))
+        self.previews = QCheckBox(t("Показувати назву й ціну оголошень із сайтів"))
+        self.previews.setChecked(pref("previews", False))
+        self.notifications.toggled.connect(self.previews.setEnabled)
+        self.previews.setEnabled(self.notifications.isChecked())
+        notify.addWidget(self.notifications)
+        notify.addWidget(self.previews)
+        notify.addWidget(
+            label(
+                t(
+                    "Перевір дозволи системи. Сповіщення можуть бути видимі на заблокованому екрані. Події налаштовуються в кожному пошуку."
+                ),
+                "muted",
+            )
+        )
+        if not parent.tray or not parent.tray.supportsMessages():
+            notify.addWidget(
+                label(t("Системні повідомлення недоступні. Переглядай вкладку «Зміни»."), "warning")
+            )
+        notify.addStretch()
+        links = QVBoxLayout(connections)
+        for title, desc, widget in [
+            (
+                t("Пошук у Telegram"),
+                t("Вхід потрібен лише для пошуку у вибраних групах і каналах."),
+                parent.login,
+            ),
+            (
+                t("Сповіщення на телефон"),
+                t("Окремий бот доставляє сповіщення до виходу із застосунку."),
+                parent.tg,
+            ),
+        ]:
+            links.addWidget(label(title, "section"))
+            links.addWidget(label(desc, "muted"))
+            links.addLayout(
+                line(button(widget.text(), lambda _, w=widget: self.connect_service(w)), None)
+            )
+        links.addStretch()
         layout = QVBoxLayout(appearance)
         layout.setSpacing(12)
         self.language = FolderBox()
@@ -48,7 +104,17 @@ class Settings(QDialog):
         ]:
             self.theme.addItem(title, code)
         self.theme.setCurrentIndex(self.theme.findData(parent.theme_mode))
-        for control in (self.language, self.theme):
+        self.close_mode = FolderBox()
+        self.close_mode.setAccessibleName(t("Закриття вікна"))
+        for key, title in (
+            ("ask", t("Запитувати")),
+            ("hide", t("Згорнути")),
+            ("quit", t("Завершити роботу")),
+        ):
+            self.close_mode.addItem(title, key)
+        self.close_mode.setCurrentIndex(max(0, self.close_mode.findData(pref("onClose", "ask"))))
+        self.close_mode.setEnabled(bool(parent.tray))
+        for control in (self.language, self.theme, self.close_mode):
             control.setMinimumWidth(175)
             layout.addLayout(line(label(control.accessibleName(), "section"), None, control))
         layout.addWidget(
@@ -57,9 +123,28 @@ class Settings(QDialog):
                 "muted",
             )
         )
+        layout.addLayout(
+            line(
+                label("tiltPing · BETA · " + updates.installed(), "section"),
+                None,
+                button(t("Перевірити оновлення"), self.check_updates),
+            )
+        )
+        layout.addWidget(
+            label(
+                t("Перевірка звернеться до GitHub. Завантаження та встановлення вручну."), "muted"
+            )
+        )
         layout.addStretch()
         storage = QVBoxLayout(data)
         storage.setSpacing(9)
+        size = (
+            parent.db.execute("PRAGMA page_count").fetchone()[0]
+            * parent.db.execute("PRAGMA page_size").fetchone()[0]
+        )
+        storage.addWidget(
+            label(t("Розмір бази · {size} МБ", size=f"{size / 1048576:.2f}"), "muted")
+        )
         storage.addWidget(label(t("Очистити зібрані результати"), "section"))
         storage.addWidget(
             label(
@@ -90,6 +175,23 @@ class Settings(QDialog):
                 button(t("Застосувати"), self.accept, "primary"),
             )
         )
+
+    def check_updates(self):
+        dialog = updates.UpdateDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def connect_service(self, widget):
+        self.reject()
+        widget.click()
+
+    def accept(self):
+        settings = self.parent().settings
+        if settings and not self.reset_done:
+            settings.setValue("onClose", self.close_mode.currentData())
+            settings.setValue("notifications", self.notifications.isChecked())
+            settings.setValue("previews", self.previews.isChecked())
+        super().accept()
 
     def reset(self):
         if self.parent().clear_local(True):
@@ -147,7 +249,7 @@ class Guide(QDialog):
         box.addLayout(
             line(
                 button(t("Приватність ↗"), lambda: QDesktopServices.openUrl(QUrl(PRIVACY)), "flat"),
-                button(t("Знайомство"),parent.welcome,"flat"),
+                button(t("Знайомство"), parent.welcome, "flat"),
                 button("LinkedIn ↗", lambda: QDesktopServices.openUrl(QUrl(LINKEDIN)), "flat"),
                 None,
             )

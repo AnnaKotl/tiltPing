@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QMessageBox,
-    QProgressBar,
+    QSystemTrayIcon,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
@@ -25,11 +25,12 @@ from PySide6.QtWidgets import (
 )
 
 from desktop import core, history, i18n, marks, preferences, telegram_scan
+from desktop.background import Spinner, Tray
 from desktop.category_filter import CategoryFilter
 from desktop.chat_dialogs import Login, end_session
 from desktop.dialogs import PairDialog, SearchDialog, SearchForm
 from desktop.i18n import t
-from desktop.results import Results, TwoLines, stamp, interval
+from desktop.results import Results, TwoLines, stamp, interval, relative
 from desktop.runner import Delivery, Runner
 from desktop.ui import Action, accent, button, icon, label, line, show_hint, stylesheet
 
@@ -51,6 +52,9 @@ class Window(Workspace, QWidget):
     def __init__(self, db, settings=None):
         super().__init__()
         self.db = db
+        self.tray = None
+        self.stopped = False
+        self.last_minute = 0
         self.runner = Runner(db)
         self.delivery = Delivery()
         self.ident = None
@@ -206,10 +210,10 @@ class Window(Workspace, QWidget):
         self.heading.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.refresh = Action("refresh", t("Перевірити зараз"), self.check_now)
         self.progress = label("", "muted")
-        self.busy_bar = QProgressBar()
-        self.busy_bar.setRange(0, 0)
-        self.busy_bar.setTextVisible(False)
-        self.busy_bar.setFixedSize(42, 4)
+        self.busy_bar = Spinner()
+        self.stop_button = Action("closed", t("Зупинити перевірку"), self.cancel_scan)
+        self.stop_button.hide()
+        self.edit_action = Action("edit", t("Редагувати пошук"), self.edit)
         self.busy_bar.setAccessibleName(t("Перевіряю…"))
         self.busy_bar.hide()
         heading = line(
@@ -217,7 +221,8 @@ class Window(Workspace, QWidget):
             self.busy_bar,
             self.progress,
             self.refresh,
-            Action("edit", t("Редагувати пошук"), self.edit),
+            self.stop_button,
+            self.edit_action,
         )
         heading.setStretch(0, 1)
         layout.addLayout(heading)
@@ -379,6 +384,8 @@ class Window(Workspace, QWidget):
             QMessageBox.warning(self, title, t("Не вдалося очистити локальну базу."))
             return False
         self.runner.clear()
+        if self.tray:
+            self.tray.destination = None
         self.delivery.queue.clear()
         if self.chats:
             self.chats.clear()
@@ -416,11 +423,12 @@ class Window(Workspace, QWidget):
 
     def welcome(self):
         from desktop.welcome import Welcome
-        dialog=Welcome(self)
+
+        dialog = Welcome(self)
         dialog.exec()
         dialog.deleteLater()
         if self.settings:
-            self.settings.setValue("introduced",True)
+            self.settings.setValue("introduced", True)
         if not self.ident:
             self.first.terms.setFocus()
 
@@ -592,13 +600,46 @@ class Window(Workspace, QWidget):
         finally:
             end_session(reader, self)
 
+    def enable_tray(self):
+        if self.settings and QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = Tray(self)
+
+    def cancel_scan(self):
+        if self.busy_bar.isHidden() or not self.ident:
+            return
+        with self.db:
+            self.db.execute(
+                "UPDATE watches SET rev=rev+1,due=? WHERE id=?",
+                (int(time()) + self.cfg["minutes"] * 60, self.ident),
+            )
+        old = self.chat_token
+        self.runner.manual.discard(old)
+        if self.chats:
+            self.chats.manual.discard(old)
+            self.chats.schedule[(old[0], old[1] + 1)] = (0, int(time()) + self.cfg["minutes"] * 60)
+        self.reload()
+        show_hint(self.refresh, t("Перевірку скасовано"), duration=2200)
+
     def shutdown(self):
+        if self.stopped:
+            return
+        self.stopped = True
+        if self.tray:
+            self.tray.hide()
         self.save_layout()
         self.timer.stop()
         self.delivery = Delivery()
         self.disconnect_reader()
 
     def closeEvent(self, event):
+        if self.tray and not self.tray.exiting and self.ident and self.tray.isSystemTrayAvailable():
+            mode = self.tray.close_choice()
+            if mode != "quit":
+                event.ignore()
+                if mode == "hide":
+                    self.save_layout()
+                    self.hide()
+                return
         self.shutdown()
         super().closeEvent(event)
 
@@ -628,6 +669,14 @@ class Window(Workspace, QWidget):
         )
         self.refresh.setToolTip(title)
         self.refresh.setAccessibleName(title)
+        self.stop_button.setVisible(busy)
+        self.edit_action.setEnabled(not busy)
+        if (
+            busy
+            and self.runner.pending
+            and self.runner.pending[0] in self.runner.jobs.get(self.chat_token, ())
+        ):
+            title += " " + core.SOURCES[self.runner.pending[0][0]]
         self.progress.setText(title if busy else "")
         self.progress.setVisible(busy)
         self.busy_bar.setVisible(busy)
@@ -767,8 +816,8 @@ class Window(Workspace, QWidget):
             self.first.message.clear()
             self.first.reset_chats()
             self.first.alias.clear()
-            for key,check in self.first.notify.items():
-                check.setChecked(key in ("new","drop"))
+            for key, check in self.first.notify.items():
+                check.setChecked(key in ("new", "drop"))
             self.first.alert_button.setChecked(False)
             self.first.sync_alerts()
             self.first.strict.setChecked(False)
@@ -818,11 +867,39 @@ class Window(Workspace, QWidget):
             )
         self.subtitle.setText(info)
         self.subtitle.setVisible(bool(info))
+        self.update_scan_info(row)
         self.status.setText(i18n.status(row["status"]))
         self.status.setVisible(bool(self.status.text()))
         self.status_help.setVisible(bool(self.status.text()))
         self.render()
         self.chat_info()
+
+    def update_scan_info(self, row):
+        if not self.cfg["sources"]:
+            return
+        parts = [core.budget_label(self.cfg)]
+        for entry in self.db.execute(
+            "SELECT * FROM checks WHERE watch=? ORDER BY site", (self.ident,)
+        ):
+            success = entry["success"]
+            if success:
+                stale = time() - success > self.cfg["minutes"] * 120
+                parts.append(
+                    core.SOURCES[entry["site"]]
+                    + " · "
+                    + (t("Застарілі дані") + " " if stale else "")
+                    + relative(success)
+                )
+        if not row["active"]:
+            parts.append(t("На паузі"))
+        elif row["due"] > time():
+            parts.append(t("Наступна перевірка ") + stamp(row["due"]))
+        else:
+            parts.append(t("Очікує перевірки"))
+        self.subtitle.setText("   ·   ".join(filter(None, parts)))
+        self.subtitle.setToolTip(
+            t("Остання спроба · {time}", time=stamp(row["checked"])) if row["checked"] else ""
+        )
 
     def extend(self):
         self.limit += 100
@@ -1038,6 +1115,16 @@ class Window(Workspace, QWidget):
 
     def tick(self):
         try:
+            minute = int(time()) // 60
+            if self.ident and minute != self.last_minute:
+                self.last_minute = minute
+                row = self.db.execute("SELECT * FROM watches WHERE id=?", (self.ident,)).fetchone()
+                if row:
+                    self.update_scan_info(row)
+                for i in range(self.table.rowCount()):
+                    cell = self.table.item(i, 3)
+                    if cell and cell.data(Qt.UserRole + 6):
+                        cell.setText(relative(cell.data(Qt.UserRole + 6)))
             reports = self.runner.tick(int(time()))
             if reports:
                 for ident, alerts in reports.items():
@@ -1047,6 +1134,8 @@ class Window(Workspace, QWidget):
                         ).fetchone()
                         cfg = json.loads(row[0])
                         QApplication.alert(self, 5000)
+                        if self.tray:
+                            self.tray.notify(ident, alerts)
                         self.setWindowTitle(
                             t("Оновлено") + f" · {cfg['name']} (+{len(alerts)}) — tiltPing"
                         )
@@ -1059,6 +1148,8 @@ class Window(Workspace, QWidget):
                 for ident, (alerts, notify) in updates.items():
                     if alerts:
                         QApplication.alert(self, 5000)
+                        if self.tray:
+                            self.tray.notify(ident, alerts, chat=True)
                         if notify and self.same_account():
                             self.delivery.enqueue_chats(ident, telegram_scan.phone_messages(alerts))
                 if self.ident in updates:
