@@ -22,20 +22,22 @@ class Welcome(QDialog):
             [
                 (
                     t("Введи назву товару"),
-                    t("Вибери сайт і за бажанням задай бюджет. Telegram можна підключити пізніше."),
+                    t("Вибери сайти. За бажанням задай бюджет і підключи Telegram."),
                     t("iPhone 17 Pro  ·  до 40 000 грн"),
                 ),
                 (
-                    t("Вибери інтервал"),
+                    t("Вибери частоту перевірок"),
                     t(
-                        "Перший збір проходить без сповіщень. Залиш tiltPing запущеним, а комп’ютер онлайн і без сну."
+                        "Перша перевірка — без сповіщень. Залиш tiltPing запущеним.\n"
+                        "Комп’ютер має бути онлайн і не переходити в режим сну.\n"
+                        "Автономний пошук плануємо в наступних версіях."
                     ),
                     t("OLX + Prom  ·  кожні 30 хв"),
                 ),
                 (
-                    t("Переглядай зміни"),
+                    t("Керуй оголошеннями"),
                     t(
-                        "Відкрий нове оголошення або перевір, як змінювалася ціна. Зірочка додає товар в обране."
+                        "Додавай цікаві оголошення в обране, стеж за цінами й приховуй зайве."
                     ),
                     t("42 000 → 39 000 грн  ·  −3 000 грн"),
                 ),
@@ -48,7 +50,7 @@ class Welcome(QDialog):
             box.addWidget(label(hint, "muted"))
         self.example = label("", "summary")
         box.addWidget(self.example)
-        self.pause = button(t("Пауза"), self.toggle, "flat")
+        self.pause = button(t("Призупинити"), self.toggle, "flat")
         box.addLayout(
             line(
                 self.pause,
@@ -71,6 +73,8 @@ class Welcome(QDialog):
             self.timer.start(3400)
         else:
             self.pause.hide()
+        self.ensurePolished()
+        self.resize(self.width(), box.totalHeightForWidth(self.width()))
 
     def step(self, n):
         self.index = n % len(self.steps)
@@ -91,4 +95,4 @@ class Welcome(QDialog):
             self.pause.setText(t("Продовжити"))
         else:
             self.timer.start(3400)
-            self.pause.setText(t("Пауза"))
+            self.pause.setText(t("Призупинити"))
