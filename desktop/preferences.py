@@ -4,7 +4,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QTabWidget, QVBoxLayout, QWidget
 
-from desktop import i18n, updates
+from desktop import backup, i18n, updates
 from desktop.chat_dialogs import FolderBox
 from desktop.i18n import t
 from desktop.ui import button, label, line
@@ -144,6 +144,21 @@ class Settings(QDialog):
         )
         storage.addWidget(
             label(t("Розмір бази · {size} МБ", size=f"{size / 1048576:.2f}"), "muted")
+        )
+        storage.addWidget(
+            label(
+                t(
+                    "Файл JSON містить назви, запити й правила для сайтів. Без чатів, доступів, історії та позначок. Зберігай його приватно."
+                ),
+                "muted",
+            )
+        )
+        storage.addLayout(
+            line(
+                button(t("Зберегти пошуки"), lambda: backup.save(parent)),
+                button(t("Відновити пошуки"), lambda: backup.restore(parent)),
+                None,
+            )
         )
         storage.addWidget(label(t("Очистити зібрані результати"), "section"))
         storage.addWidget(

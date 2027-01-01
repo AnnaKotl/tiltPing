@@ -21,7 +21,10 @@ def cfg(terms="TX16S", minutes=3):
 
 def listing(price, suffix="a", title="TX16S MK2"):
     return sites.Item(
-        "olx/" + suffix, title, price, "https://www.olx.ua/d/uk/obyavlenie/model-ID" + suffix + ".html"
+        "olx/" + suffix,
+        title,
+        price,
+        "https://www.olx.ua/d/uk/obyavlenie/model-ID" + suffix + ".html",
     )
 
 
@@ -69,7 +72,9 @@ class Local(unittest.TestCase):
             try:
                 self.assertFalse(core.plan(db, 184))
                 self.assertEqual(len(core.plan(db, 100000)), 1)
-                self.assertFalse(core.apply(db, self.token, {self.pages[0]: [listing(7000)]}, 100000))
+                self.assertFalse(
+                    core.apply(db, self.token, {self.pages[0]: [listing(7000)]}, 100000)
+                )
                 self.assertFalse(core.plan(db, 100001))
             finally:
                 db.close()
@@ -85,7 +90,8 @@ class Local(unittest.TestCase):
             "недоступно", db.execute("SELECT status FROM watches WHERE id=?", (sid,)).fetchone()[0]
         )
         self.assertEqual(
-            core.apply(db, (sid, 0), {olx: [listing(6000)], prom: [offer]}, 601), [(listing(6000), 8000)]
+            core.apply(db, (sid, 0), {olx: [listing(6000)], prom: [offer]}, 601),
+            [(listing(6000), 8000)],
         )
 
     def test_dedupe_and_pause_in_flight(self):
@@ -184,7 +190,7 @@ class Local(unittest.TestCase):
         self.assertIsNone(w.ident)
         form.terms.setText("Кавомолка")
         QTest.keyClick(form.terms, Qt.Key_Return)
-        self.assertEqual(form.terms.tokens,["Кавомолка"])
+        self.assertEqual(form.terms.tokens, ["Кавомолка"])
         self.assertIsNone(w.ident)
         QTest.keyClick(form.terms, Qt.Key_Return)
         app.processEvents()
@@ -197,7 +203,9 @@ class Local(unittest.TestCase):
             self.assertTrue(action.accessibleName())
             self.assertFalse(action.icon().isNull())
         self.assertTrue(w.add.isVisible())
-        self.assertTrue(w.rect().contains(w.open_button.mapTo(w, w.open_button.rect().bottomRight())))
+        self.assertTrue(
+            w.rect().contains(w.open_button.mapTo(w, w.open_button.rect().bottomRight()))
+        )
 
     def test_click_to_phone(self):
         from concurrent.futures import Future
@@ -247,6 +255,7 @@ class Local(unittest.TestCase):
 
 def load_tests(loader, suite, pattern):
     from desktop.checks import (
+        beta_checks,
         chat_checks,
         privacy_checks,
         refinement_checks,
@@ -254,6 +263,7 @@ def load_tests(loader, suite, pattern):
     )
 
     suite.addTests(loader.loadTestsFromModule(workspace_checks))
+    suite.addTests(loader.loadTestsFromModule(beta_checks))
 
     suite.addTests(loader.loadTestsFromModule(chat_checks))
     suite.addTests(loader.loadTestsFromModule(privacy_checks))

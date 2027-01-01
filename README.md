@@ -18,6 +18,8 @@ The current public release offers source archives. Choose the source setup to tr
 2. Set a check interval and, if you want, a budget.
 3. Start the search. The first successful check fills **Matches** without sending alerts.
 
+Press **⌘F / Ctrl+F** to search saved results. Use the clock to see price history.
+
 Keep the app running and your computer awake and online. Marketplace searches work without a Telegram account.
 
 [Desktop guide](SETUP.md#desktop) · [Telegram chats](SETUP.md#telegram-chats) · [Phone alerts](SETUP.md#phone-alerts) · [Local data and reset](SETUP.md#clear-local-data)

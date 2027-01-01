@@ -83,11 +83,14 @@ class Delivery:
     def enqueue_chats(self, ident, messages):
         self.queue.extend((ident, message) for message in messages)
 
+    def enqueue_web(self, ident, messages):
+        self.queue.extend((ident, message, "web") for message in messages)
+
     def clear_chats(self, ident=None):
         self.queue = [
             msg
             for msg in self.queue
-            if isinstance(msg, str) or (ident is not None and msg[0] != ident)
+            if isinstance(msg, str) or (len(msg) == 3 if ident is None else msg[0] != ident)
         ]
 
     def tick(self):

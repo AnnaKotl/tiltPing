@@ -178,6 +178,9 @@ class Action(QPushButton):
         self.setToolTip(title)
         self.setIcon(icon(name, self.palette().buttonText().color().name()))
 
+    def mouseDoubleClickEvent(self, event):
+        event.accept()
+
     def enterEvent(self, event):
         super().enterEvent(event)
         if self.isEnabled():

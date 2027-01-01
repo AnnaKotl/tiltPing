@@ -107,6 +107,7 @@ class Workspace:
 
     def dismiss_notice(self):
         self.feedback.hide()
+        self.undo_timer.stop()
         self.pending_undo = None
 
     def undo_mark(self):

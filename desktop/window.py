@@ -131,6 +131,8 @@ class Window(Workspace, QWidget):
         self.watches.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.watches.setAccessibleName(t("Пошуки"))
         self.watches.currentItemChanged.connect(self.select)
+        self.watches.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.watches.customContextMenuRequested.connect(self.search_menu)
         self.pause = Action("pause", t("Призупинити"), self.toggle)
         self.duplicate = Action("duplicate", t("Копіювати пошук"), self.copy_search)
         self.delete = Action("trash", t("Видалити пошук"), self.remove)
@@ -393,6 +395,7 @@ class Window(Workspace, QWidget):
             QMessageBox.warning(self, title, t("Не вдалося очистити локальну базу."))
             return False
         self.runner.clear()
+        self.dismiss_notice()
         if self.tray:
             self.tray.destination = None
         self.delivery.queue.clear()
@@ -775,6 +778,19 @@ class Window(Workspace, QWidget):
         dialog.token.clear()
         dialog.deleteLater()
 
+    def search_menu(self, point):
+        item = self.watches.itemAt(point)
+        if not item:
+            return
+        self.watches.setCurrentItem(item)
+        menu = QMenu(self)
+        for action in (self.edit_action, self.pause, self.duplicate, self.delete):
+            option = menu.addAction(action.icon(), action.toolTip())
+            option.setEnabled(action.isEnabled())
+            option.triggered.connect(action.click)
+        menu.exec(self.watches.viewport().mapToGlobal(point))
+        menu.deleteLater()
+
     def create(self):
         self.configure(None)
 
@@ -803,6 +819,8 @@ class Window(Workspace, QWidget):
         dialog.deleteLater()
 
     def toggle(self):
+        self.pause.setEnabled(False)
+        QTimer.singleShot(350, self.pause, lambda: self.pause.setEnabled(True))
         self.delivery.clear_chats(self.ident)
         core.toggle(self.db, self.ident)
         self.reload()
@@ -816,6 +834,8 @@ class Window(Workspace, QWidget):
             self.delivery.clear_chats(self.ident)
             with self.db:
                 self.db.execute("DELETE FROM watches WHERE id=?", (self.ident,))
+            self.views.pop(self.ident, None)
+            self.view_id = None
             self.reload()
 
     def reload(self):
@@ -888,34 +908,6 @@ class Window(Workspace, QWidget):
             self.pause.update_action("pause", t("Призупинити пошук"))
         else:
             self.pause.update_action("play", t("Продовжити пошук"))
-        info = "   ·   ".join(
-            filter(
-                None,
-                (
-                    core.budget_label(cfg),
-                    t("Перевірено ") + stamp(row["checked"]) if row["checked"] else "",
-                    (
-                        t("Наступна перевірка ") + stamp(row["due"])
-                        if row["due"] > time()
-                        else t("Очікує перевірки")
-                    )
-                    if row["active"]
-                    else t("На паузі"),
-                ),
-            )
-        )
-        if not cfg["sources"]:
-            info = " · ".join(
-                filter(
-                    None,
-                    (
-                        core.budget_label(cfg),
-                        "" if row["active"] else t("На паузі"),
-                    ),
-                )
-            )
-        self.subtitle.setText(info)
-        self.subtitle.setVisible(bool(info))
         self.update_scan_info(row)
         self.status.setText(i18n.status(row["status"]))
         self.status.setVisible(bool(self.status.text()))
@@ -924,9 +916,15 @@ class Window(Workspace, QWidget):
         self.chat_info()
 
     def update_scan_info(self, row):
-        if not self.cfg["sources"]:
-            return
         parts = [core.budget_label(self.cfg)]
+        if not self.cfg["sources"]:
+            if not row["active"]:
+                parts.append(t("На паузі"))
+            self.subtitle.setText(" · ".join(filter(None, parts)))
+            self.subtitle.setToolTip("")
+            self.subtitle.setVisible(bool(self.subtitle.text()))
+            return
+        self.subtitle.show()
         for entry in self.db.execute(
             "SELECT * FROM checks WHERE watch=? ORDER BY site", (self.ident,)
         ):
@@ -1191,7 +1189,7 @@ class Window(Workspace, QWidget):
                             t("Оновлено") + f" · {cfg['name']} (+{len(alerts)}) — tiltPing"
                         )
                         if self.delivery.account:
-                            self.delivery.queue.extend(core.summaries(cfg, alerts))
+                            self.delivery.enqueue_web(ident, core.summaries(cfg, alerts))
                 self.update_counts()
                 if self.ident in reports:
                     self.select(self.watches.currentItem())

@@ -411,4 +411,11 @@ ENGLISH = {
     'Немає записаних змін ціни': 'No recorded price changes',
     'Вперше знайдено': 'First seen',
     'Історія чату доступна до виходу з Telegram.': 'Chat history is available until you sign out of Telegram.',
+    'Файл JSON містить назви, запити й правила для сайтів. Без чатів, доступів, історії та позначок. Зберігай його приватно.': 'The JSON file contains names, phrases and marketplace rules. Chats, credentials, history and marks are excluded. Keep it private.',
+    'Зберегти пошуки': 'Save searches',
+    'Відновити пошуки': 'Restore searches',
+    'Немає пошуків на сайтах.': 'No marketplace searches.',
+    'Додати пошуки · {n}?': 'Add searches · {n}?',
+    'Нові пошуки будуть на паузі. Наявні залишаться без змін.': 'Imported searches start paused. Existing searches are unchanged.',
+    'Не вдалося відновити пошуки. Перевір файл JSON.': 'Could not restore searches. Check the JSON file.',
 }

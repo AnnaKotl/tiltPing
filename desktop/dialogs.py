@@ -547,6 +547,8 @@ class PairDialog(QDialog):
         self.timer.timeout.connect(self.check)
 
     def submit(self):
+        if self.timer.isActive():
+            return
         if monotonic() > self.expires:
             self.message.setText(t("Код прострочено. Відкрий це вікно ще раз."))
             return

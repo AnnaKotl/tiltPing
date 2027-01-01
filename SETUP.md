@@ -35,9 +35,20 @@ On later runs, use `.venv/bin/python desktop_app.py` from the same directory.
 
 ### Desktop preferences
 
-Open the sliders at the bottom left. Choose **Мова → English** or **Language → Українська** and **System**, **Light** or **Dark** under **Appearance**. The selection is saved locally in `appearance.ini`. Language affects Desktop and newly composed personal bot alerts. Listing text, marketplace locale, currency and the hosted bot stay unchanged. To add a locale, supply a catalog alongside `desktop/english.py`, register it in `desktop/i18n.py` and run the Desktop checks.
+Open the sliders at the bottom left. Choose **Мова → English** or **Language → Українська** and **System**, **Light** or **Dark** under **General**. The selection is saved locally in `appearance.ini`. Language affects Desktop and newly composed personal bot alerts. Listing text, marketplace locale, currency and the hosted bot stay unchanged. To add a locale, supply a catalog alongside `desktop/english.py`, register it in `desktop/i18n.py` and run the Desktop checks.
 
 Use **⌘N / Ctrl+N** to create a search and **F1** for help, GitHub and LinkedIn. Share copies only the repository URL. The keyword filters can be expanded when creating or editing a search.
+
+**General → Check for updates** contacts the public GitHub Releases API only on request.
+It sends no search data. Review the release notes, verify a matching package, quit the app,
+then replace the app or the entire extracted Windows folder. Local data is separate.
+Development builds display `dev` and do not claim that a tagged version is newer.
+
+**Notifications** controls system messages independently of phone alerts. System support and
+permissions vary. Text previews for website results are off by default. Clicking the tray
+notification focuses the latest alert in the app where supported. Multiple alerts open Changes.
+Use the tray or menu bar to reopen the window, check active searches, pause all or quit.
+If there is no tray, closing the window exits. Use **General** to change the close action.
 
 ### Desktop privacy
 
@@ -51,8 +62,11 @@ Use **⌘N / Ctrl+N** to create a search and **F1** for help, GitHub and LinkedI
 
 ### Clear local data
 
-Open **Settings → Local data** on the computer where Desktop runs.
+Open **Settings → Data and privacy** on the computer where Desktop runs.
 
+- Save marketplace rules to private JSON and restore them as additional paused searches.
+  The file contains keywords, names, filters and alert choices. It omits chat selections,
+  chat-only searches, credentials, marks and history. Keep exported files private.
 - **Clear results** removes the current marketplace and chat results and resets their scan baselines.
   Searches, change history and listing marks stay. The next successful scan builds a silent baseline.
 - **Delete local data** permanently removes this installation's searches, price history, marks and
@@ -69,7 +83,7 @@ Try one example per search. Adjust the terms to match listings you want to see.
 
 | Product | Extra keywords | Exclude |
 | --- | --- | --- |
-| iPhone 17 Pro | 256 GB, 256 ГБ | Pro Max, чохол, case |
+| iPhone 17 Pro, Айфон 17 Про | 256 | Pro Max, Про Макс, чохол для, скло для, на запчастини |
 | MacBook Pro | M1 Pro | запчастини, for parts |
 | Nike Vomero 5 | EU 39, 39 розмір | репліка, replica |
 | TX16S | MK3, MK III | чохол, ремкомплект |
@@ -79,13 +93,15 @@ Try one example per search. Adjust the terms to match listings you want to see.
   All local alternatives can match returned titles or chat text. Local matching ignores case, spacing
   and punctuation. Extra keywords require one match. Any excluded keyword skips the result.
 - Minimum and maximum prices are optional and inclusive. The default budget highlights prices
-  and keeps other results visible. Strict budget displays, exports and alerts on known comparable
-  prices within the range. A drop from above the range can trigger an alert when it enters the range.
+  and keeps other results visible. **Only show prices in budget** restricts the table and CSV to known,
+  comparable prices in range. Set alerts separately for new listings, drops or entering the range
+  from either side. Uncheck all three to silence the search. Older strict searches initially keep
+  their budget restriction on alerts.
 - Pick 15 or 30 minutes, 1, 3, 6 or 12 hours, 1 day or 7 days. Previously saved valid intervals
   remain available when editing. Website and chat scans have separate queues. Searches due together
   share identical page and chat reads. Each queue starts one request at a time. Large batches can
   take longer than the chosen interval.
-- A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches, price drops and increases. Increases are silent. Older entries can be unavailable now.
+- A page's first successful response establishes its baseline. **Знайдено** keeps the last observed price and time for each listing. **Зміни** records new matches, price drops and increases. Increases are silent unless they enter the budget and that alert is enabled. Older entries can be unavailable now.
 - Use **+** for another search. The sidebar has pause, duplicate and delete actions for the selected search. A duplicate copies the search rules and starts with its own empty history. Editing keywords resets both baselines. Changing the site list resets web results. Changing chat selection clears that search's Telegram matches and changes. Web event history survives edits. Deleting a search removes its local history after confirmation.
 - **↻ Check now / Перевірити зараз** or the system Refresh shortcut queues the selected search once. It uses the usual rate limits, current session, first-scan rules and alert preferences. A busy search cannot be queued twice. Active searches count the next interval from completion. A paused search stays paused. Requests can wait for a running batch.
 - Click a column heading to sort the full result set. Use the star for favorites and the filter button or a column heading’s context menu to narrow by source or price. CSV uses the same filters and order for website rows.
@@ -94,14 +110,26 @@ Try one example per search. Adjust the terms to match listings you want to see.
 
 ### Listing controls
 
-Select a result or a change. Click a control again to undo it. The category menu filters both tabs. Select several categories to show listings that match any of them. Use **Active** or **All** to reset the selection. Tab counts show totals before filtering.
+Press **Enter** or comma to add a phrase. The optional search name defaults to the first phrase.
+Rozetka is a disabled preview. It receives no requests. Use **⌘F / Ctrl+F** to search saved
+titles locally, **Esc** to clear that query, **F** in the table to favorite, and right-click
+for actions. Search filters are kept per watch for this session. The sidebar and column
+sizes are saved locally. Source timestamps show successful checks. Hover for the latest attempt.
+
+A dot marks an unread listing or price change after the silent baseline. Clicking a row
+acknowledges that listing. **Mark all as read** applies to the selected search. The clock
+opens its local price history. Missing first-seen dates for legacy records remain unknown.
+Telegram records are session-only. Undo appears briefly after hiding, closing or muting a result.
+
+
+Select a result or a change. Click a control again to undo it. The category menu filters both tabs. Select several categories to show listings that match any of them. Use **Main** or **All** to reset the selection. Tab counts show totals before filtering.
 
 | Control | Effect within this search |
 | --- | --- |
 | Eye | Pin in Matches and find under Watching. All matching listings already have price tracking. |
 | Star | Add to Favorites. |
 | Chat | Mark as Contacted. This sends nothing to the seller. |
-| Minus / cross | Mark as Not interested or Closed. Hide from Active and stop future alerts for that ID. These are personal labels. |
+| Minus / cross | Mark as Not interested or Closed. Hide from Main and stop future alerts for that ID. These are personal labels. |
 | Crossed-out bell | Hide and mute this title and repeats. To reverse, filter by Muted, select a match and click the bell again. Previously queued alerts may still arrive. |
 
 A possible repeat is a different ID with identical text after normalization of case, whitespace and Unicode, within the same marketplace or Telegram chat. Chat matching uses the full post or caption. Different sellers can use the same title. Edited text can evade the rule. A repeat label alone never suppresses an alert. Web labels are local to the search and survive restarts. Chat labels live in memory and clear with chat results.
@@ -115,9 +143,9 @@ Export writes a UTF-8 CSV of the current tab and filter, including rows beyond t
 This optional Desktop reader connects directly to Telegram. It runs on the computer with the app. It does not use the hosted service, another person's API credentials or the standalone reader's session. Use an account and chats you are authorized to access. Follow Telegram's [API terms](https://core.telegram.org/api/terms) and group rules.
 
 1. Get your own **API ID** and **API Hash** under [my.telegram.org](https://my.telegram.org) → **API development tools**. See [Telegram's registration guide](https://core.telegram.org/api/obtaining_api_id). Keep the hash private.
-2. Click **Telegram…** on the search form or **Увійти в Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
+2. Click **Telegram…** on the search form or **Пошук у Telegram** in the sidebar. Enter both values and click **Отримати QR**. On your phone use Telegram → **Settings → Devices → Link Desktop Device**. Only scan the code from your own app. If prompted, enter your Telegram two-step password locally.
 3. Choose a folder and click **Вибрати папку** or check individual channels and groups. Filter by name to select only visible rows. Selections accumulate across folders. Review **Вибрані чати**, click **Застосувати**, then save the search. Uncheck OLX and Prom to search Telegram alone.
-4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks record new matches and price changes on the same post in **Зміни**. Only new matches and drops can trigger alerts. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
+4. The first successful check per chat in each session fills **Знайдено** silently. Subsequent checks record new matches and price changes on the same post in **Зміни**. The search alert rules apply to chat matches too. If you want them on your phone, enable **Сповіщати про збіги через мого бота** for that search and [pair your bot](#phone-alerts) with the same account.
 5. Click **Вийти з акаунта** to stop the reader and clear chat results. Website checks and the bot connection are independent. On the next launch, sign in again to resume saved chats. To refresh folder membership, sign out and back in, reselect and save.
 
 **What the reader can see.** QR authorization creates a full user session. Telegram has no per-folder login scope. Listing dialogs returns metadata and message previews, including for personal conversations. The app keeps a picker of eligible channels and groups. Private one-to-one chats, bots, departed groups and chats flagged as protected, restricted, fake or scam are excluded. Folder filters use the dialog snapshot at login and may differ from the Telegram app. Joining another chat never expands a saved search automatically.
@@ -129,7 +157,7 @@ This optional Desktop reader connects directly to Telegram. It runs on the compu
 ### Phone alerts
 
 1. Create a separate bot with `/newbot` in [@BotFather](https://t.me/BotFather). Use an idle bot without a webhook or other polling client. Never share its token.
-2. Click **Підключити бота**. Paste the token into the password field. Send the displayed one-time code to your own bot in a private chat within five minutes. Click **Підключити**.
+2. Click **Сповіщення на телефон**. Paste the token into the password field. Send the displayed one-time code to your own bot in a private chat within five minutes. Click **Підключити**.
 3. Click **Надіслати тест** and check your phone. Leave the app running. Use the source link to open the offer where available.
 
 Pairing checks private messages via [getUpdates](https://core.telegram.org/bots/api#getupdates). Delivery uses [sendMessage](https://core.telegram.org/bots/api#sendmessage). For marketplace matches, the bot receives the search name, price, listing details and link. For opted-in chat matches, the bot receives price information and the Telegram message link when available. A link reveals the numeric chat and message IDs. The bot never needs membership in your groups. Pairing alone does not start the reader. The token and pending sends stay in memory. Disconnecting drops queued sends. Pair again after exit. Delivery is best effort. Check **Зміни** if a message fails.

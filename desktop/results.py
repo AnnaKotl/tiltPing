@@ -239,6 +239,7 @@ class Results(QTableWidget):
         header.setSectionsClickable(True)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionsMovable(False)
         self.setColumnWidth(2, 81)
         self.setColumnWidth(3, 108)
         self.setColumnWidth(4, 88)
