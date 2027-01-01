@@ -54,7 +54,7 @@ class Workspace:
         self.table.setCurrentItem(cell)
         key = self.table.key()
         menu = QMenu(self)
-        buttons = [self.open_button, self.copy, *self.flags.values()]
+        buttons = [self.open_button, self.inspect, self.copy, *self.flags.values()]
         for action in buttons:
             if action is self.flags["watching"]:
                 menu.addSeparator()
@@ -125,7 +125,7 @@ class Workspace:
         if compact and not self.compact and self.sidebar.width() >= 235:
             self.expanded_width = self.sidebar.width()
         self.compact = compact
-        self.sidebar.setMinimumWidth(62 if compact else 235)
+        self.sidebar.setMinimumWidth(62 if compact else 245)
         self.sidebar.setMaximumWidth(62 if compact else 420)
         self.side.setContentsMargins(10 if compact else 14, 18, 10 if compact else 14, 14)
         self.collapse.update_action(
@@ -140,7 +140,7 @@ class Workspace:
         self.watches.setProperty("compact", compact)
         self.watches.viewport().update()
         width = 62 if compact else self.expanded_width
-        self.splitter.setSizes([width, max(580, self.width() - width - 2)])
+        self.splitter.setSizes([min(width, 420), max(610, self.width() - width - 3)])
         if self.settings:
             if self.ident:
                 self.settings.setValue("compact", compact)

@@ -145,7 +145,9 @@ class TwoLines(QStyledItemDelegate):
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, str(unread))
                 rect.adjust(0, 0, -35, 0)
             else:
-                painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, "●")
+                painter.setRenderHint(QPainter.Antialiasing)
+                painter.setBrush(QColor(accent(dark)))
+                painter.drawEllipse(rect.left() + 1, rect.center().y() - 3, 6, 6)
                 rect.adjust(15, 0, 0, 0)
         font = opt.font
         font.setPixelSize(14)

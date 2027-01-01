@@ -64,7 +64,10 @@ class Tray(QSystemTrayIcon):
         self.menu.addAction(t("Завершити роботу"), self.quit)
 
     def activate(self, reason):
-        if reason in (self.Trigger, self.DoubleClick):
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
             self.reveal()
 
     def reveal(self):
@@ -127,7 +130,7 @@ class Tray(QSystemTrayIcon):
                     item.price
                 )
         self.destination = ident, key
-        self.showMessage(title, body, self.Information, 7000)
+        self.showMessage(title, body, QSystemTrayIcon.MessageIcon.Information, 7000)
 
     def follow(self):
         self.reveal()
@@ -142,6 +145,8 @@ class Tray(QSystemTrayIcon):
                 w.tabs.setCurrentIndex(1)
                 if key:
                     w.table.select_key(key)
+                    if w.table.key() == key:
+                        w.show_listing()
                 return
 
     def close_choice(self):

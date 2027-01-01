@@ -288,7 +288,7 @@ def stylesheet(dark):
     QSplitter::handle:hover, QSplitter::handle:pressed {{background:{focus};}}
     QHeaderView::section:hover {{background:{hover};color:{focus};}}
     QHeaderView::section {{padding:10px 6px; border-bottom:1px solid {border}; font-size:12px; color:{muted};}}
-    QTabBar::tab {{padding:10px 12px; color:{muted}; border-bottom:2px solid transparent;}}
+    QTabBar::tab {{padding:10px 8px; color:{muted}; border-bottom:2px solid transparent;}}
     QTabBar::tab:selected {{color:{ink}; border-bottom-color:{focus}; font-weight:600;}}
     QComboBox QAbstractItemView {{color:{ink};background:{panel};selection-background-color:{selected};selection-color:{ink};}}
     QComboBox::drop-down {{width:22px; border:0;}}

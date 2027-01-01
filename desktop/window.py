@@ -189,7 +189,7 @@ class Window(Workspace, QWidget):
         root.addWidget(self.splitter)
         self.splitter.addWidget(sidebar)
         self.stack = QStackedWidget()
-        self.stack.setMinimumWidth(590)
+        self.stack.setMinimumWidth(610)
         self.splitter.addWidget(self.stack)
         self.splitter.setStretchFactor(1, 1)
         empty = QWidget()
@@ -235,7 +235,10 @@ class Window(Workspace, QWidget):
         self.chat_status = label("", "muted")
         layout.addWidget(self.chat_status)
         self.setup_tools(layout)
+        heading.insertWidget(1, self.find_action)
         self.tabs = QTabBar()
+        self.tabs.setUsesScrollButtons(False)
+        self.tabs.setElideMode(Qt.ElideRight)
         self.tabs.setDrawBase(False)
         self.counts = [0, 0]
         self.tabs.addTab(t("Знайдено"))
@@ -257,7 +260,6 @@ class Window(Workspace, QWidget):
                 self.tabs,
                 self.favorites,
                 None,
-                self.find_action,
                 self.filter,
                 self.columns,
                 self.analyze,
@@ -322,11 +324,15 @@ class Window(Workspace, QWidget):
             action.setCheckable(True)
             action.title = title
             self.flags[flag] = action
+        self.inspect = Action("history", t("Деталі та історія ціни"), self.show_listing)
         self.setup_table(layout)
         self.more.setObjectName("flat")
         self.more.setToolTip(self.more.text())
         self.more.setText(t("Ще"))
-        layout.addLayout(line(*self.flags.values(), None, self.more, self.copy, self.open_button))
+        self.more.setFixedWidth(46)
+        layout.addLayout(
+            line(*self.flags.values(), None, self.more, self.inspect, self.copy, self.open_button)
+        )
         self.stack.addWidget(page)
         self.apply_theme()
         self.reload()
@@ -491,6 +497,15 @@ class Window(Workspace, QWidget):
         else:
             self.first.restore(draft)
 
+    def show_listing(self):
+        from desktop.listing import Listing
+
+        if key := self.table.key():
+            self.read_selected()
+            dialog = Listing(self, self.ident, key)
+            dialog.exec()
+            dialog.deleteLater()
+
     def update_counts(self):
         counts = dict(
             self.db.execute("""SELECT o.watch,count(*) FROM all_observations o
@@ -618,6 +633,7 @@ class Window(Workspace, QWidget):
     def disconnect_reader(self):
         if self.chats is None:
             return
+        self.dismiss_notice()
         reader = self.chats.reader
         self.chats = None
         self.delivery.clear_chats()
@@ -1132,6 +1148,7 @@ class Window(Workspace, QWidget):
                     accent(self.dark) if active else action.palette().buttonText().color().name(),
                 )
             )
+        self.inspect.setEnabled(bool(selected))
         self.copy.setEnabled(bool(self.table.url()))
         self.open_button.setEnabled(bool(self.table.url()))
         self.detail.setText(

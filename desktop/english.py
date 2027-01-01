@@ -405,4 +405,10 @@ ENGLISH = {
     'Виключити — Pro Max, Про Макс, чохол для, скло для, кабель для, шнур для, зарядка для, на запчастини, case for.': 'Exclude Pro Max, Про Макс, чохол для, скло для, кабель для, шнур для, зарядка для, на запчастини, case for.',
     'Окреме слово «чохол» відсіє й телефон із чохлом у комплекті. Якщо пам’ять неважлива, залиш додаткові слова порожніми.': 'Excluding “case” alone also hides phones bundled with a case. Leave additional words blank if capacity does not matter.',
     'Додати фразу': 'Add a phrase',
+    'Деталі та історія ціни': 'Details and price history',
+    'Деталі оголошення': 'Listing details',
+    'Історія ціни': 'Price history',
+    'Немає записаних змін ціни': 'No recorded price changes',
+    'Вперше знайдено': 'First seen',
+    'Історія чату доступна до виходу з Telegram.': 'Chat history is available until you sign out of Telegram.',
 }
