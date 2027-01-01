@@ -8,6 +8,7 @@ from time import monotonic
 import monitor
 from desktop import core, marks
 from desktop.i18n import t
+from desktop import activity
 from desktop.telegram_reader import Failure
 
 
@@ -43,7 +44,7 @@ def memory_only(db):
 
 
 def forget(db, ident=None):
-    for table in ("tg_ready", "tg_listings", "tg_events", "tg_marks"):
+    for table in ("tg_ready", "tg_listings", "tg_events", "tg_marks", "tg_observations"):
         db.execute(f"DELETE FROM {table} WHERE ? IS NULL OR watch=?", (ident, ident))
 
 
@@ -74,6 +75,14 @@ def record(db, ident, cfg, source, cards, now):
             )
             previous = core.prior(item, old, tracked)
             marks.remember(db, ident, item.key, item.title)
+            activity.observe(
+                db,
+                ident,
+                item.key,
+                now,
+                item.price if tracked else None,
+                (previous or (ready and not old)) and core.in_budget(cfg, item),
+            )
             if previous or (ready and not old):
                 db.execute(
                     "INSERT INTO tg_events VALUES(NULL,?,?,?,?,?,?,?)",

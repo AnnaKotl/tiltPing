@@ -31,6 +31,8 @@ class Keywords(QLineEdit):
             old.hide()
             old.deleteLater()
         self.chips.setVisible(bool(self.tokens))
+        if hasattr(self, "example"):
+            self.setPlaceholderText(t("Додати фразу") if self.tokens else self.example)
         for i, value in enumerate(self.tokens):
             caption = self.fontMetrics().elidedText(value, Qt.ElideRight, 150)
             tag = button(caption + "  ×", lambda _, n=i: self.remove(n), "tag")

@@ -57,12 +57,12 @@ def rows(
     for prefix in [""] if web_only else ["", "tg_"]:
         name = prefix + "marks"
         branches.append(f"""
-          SELECT m.*,
+          SELECT m.*,coalesce(o.unread,0) AS unread,
             EXISTS(SELECT 1 FROM {name} s WHERE s.watch=m.watch AND s.signature=m.signature
                     AND s.rowid<m.rowid) AS repeat,
             EXISTS(SELECT 1 FROM {name} s WHERE s.watch=m.watch AND s.signature=m.signature
                     AND s.muted) AS silenced
-            FROM {name} m WHERE m.watch=:watch""")
+            FROM {name} m LEFT JOIN {prefix}observations o USING(watch,key) WHERE m.watch=:watch""")
     conditions = [category_condition]
     params = {"watch": ident, "limit": limit, "source": source}
     if query.strip():

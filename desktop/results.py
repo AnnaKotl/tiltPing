@@ -126,7 +126,12 @@ class TwoLines(QStyledItemDelegate):
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         sidebar = not isinstance(opt.widget, QTableWidget)
+        unread = index.data(Qt.UserRole + 7)
+        dark = opt.palette.text().color().lightness() > 128
         if sidebar and opt.widget.property("compact"):
+            if unread:
+                painter.setPen(QColor(accent(dark)))
+                painter.drawText(opt.rect.adjusted(0, 0, -4, -3), Qt.AlignRight | Qt.AlignTop, "●")
             painter.setPen(opt.palette.text().color())
             painter.drawText(opt.rect, Qt.AlignCenter, text[:2].upper())
             painter.restore()
@@ -134,6 +139,14 @@ class TwoLines(QStyledItemDelegate):
         pad = 11 if sidebar else 7
         rect = opt.rect.adjusted(pad, 0, -pad, -1)
         painter.setClipRect(rect)
+        if unread:
+            painter.setPen(QColor(accent(dark)))
+            if sidebar:
+                painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, str(unread))
+                rect.adjust(0, 0, -35, 0)
+            else:
+                painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, "●")
+                rect.adjust(15, 0, 0, 0)
         font = opt.font
         font.setPixelSize(14)
         font.setBold(sidebar)
@@ -304,6 +317,9 @@ class Results(QTableWidget):
                 cell.setData(Qt.UserRole + 1, notes)
                 if col == 0:
                     cell.setToolTip(values[0])
+                    cell.setData(Qt.UserRole + 7, row["unread"])
+                    if row["unread"]:
+                        cell.setData(Qt.AccessibleTextRole, t("Непереглянуті") + " · " + values[0])
                 if col == 1:
                     cell.setData(
                         PRICE,

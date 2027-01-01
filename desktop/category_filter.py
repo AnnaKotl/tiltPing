@@ -43,6 +43,7 @@ class CategoryFilter(QPushButton):
         labels = (
             t("Основні"),
             t("Усі"),
+            t("Непереглянуті"),
             t("Відстежую"),
             t("Обране"),
             t("Є контакт"),

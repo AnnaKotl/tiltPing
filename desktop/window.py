@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop import core, history, i18n, marks, preferences, telegram_scan
+from desktop import activity, core, history, i18n, marks, preferences, telegram_scan
 from desktop.background import Spinner, Tray
 from desktop.category_filter import CategoryFilter
 from desktop.chat_dialogs import Login, end_session
@@ -266,7 +266,8 @@ class Window(Workspace, QWidget):
         )
         self.filter_note = label("", "muted")
         self.clear_filters = button(t("Скинути фільтри"), self.reset_filters, "flat")
-        layout.addLayout(line(self.filter_note, None, self.clear_filters))
+        self.read_all = button(t("Усе переглянуто"), self.read_search, "flat")
+        layout.addLayout(line(self.filter_note, None, self.read_all, self.clear_filters))
         self.summary = label("", "summary")
         self.summary.setToolTip(
             t("Усі ціни пошуку без групових і невідомих. Враховує також повтори й закриті позиції.")
@@ -275,6 +276,8 @@ class Window(Workspace, QWidget):
         layout.addWidget(self.summary)
         self.table = Results()
         self.table.itemSelectionChanged.connect(self.details)
+        self.table.cellClicked.connect(self.read_selected)
+        self.table.opened.connect(self.read_selected)
         header = self.table.horizontalHeader()
         header.sectionClicked.connect(self.sort_column)
         header.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -488,6 +491,35 @@ class Window(Workspace, QWidget):
         else:
             self.first.restore(draft)
 
+    def update_counts(self):
+        counts = dict(
+            self.db.execute("""SELECT o.watch,count(*) FROM all_observations o
+            JOIN all_listings l USING(watch,key) WHERE unread=1 GROUP BY o.watch""")
+        )
+        for i in range(self.watches.count()):
+            item = self.watches.item(i)
+            item.setData(Qt.UserRole + 7, counts.get(item.data(Qt.UserRole), 0))
+        self.read_all.setVisible(bool(counts.get(self.ident)))
+
+    def read_search(self):
+        activity.read(self.db, self.ident)
+        self.render()
+
+    def read_selected(self, *args):
+        if not self.ident or self.table.currentRow() < 0:
+            return
+        cell = self.table.item(self.table.currentRow(), 0)
+        if not cell or not cell.data(Qt.UserRole + 7):
+            return
+        key = self.table.key()
+        activity.read(self.db, self.ident, key)
+        for i in range(self.table.rowCount()):
+            title = self.table.item(i, 0)
+            if title.data(Qt.UserRole)[3] == key:
+                title.setData(Qt.UserRole + 7, 0)
+                title.setData(Qt.AccessibleTextRole, title.text())
+        self.update_counts()
+
     def mark(self, flag):
         if key := self.table.key():
             state = self.table.currentItem().data(Qt.UserRole + 3)
@@ -512,6 +544,7 @@ class Window(Workspace, QWidget):
                 )
                 self.feedback.show()
                 self.undo_timer.start(6500)
+            activity.read(self.db, self.ident, key)
             marks.toggle(self.db, self.ident, key, flag)
             self.render()
             self.table.select_key(key)
@@ -1058,6 +1091,7 @@ class Window(Workspace, QWidget):
         )
         self.filter_note.setText(t("{n} із {total}", n=matching, total=total))
         self.table.display(rows[: self.limit], self.cfg, changes, self.dark)
+        self.update_counts()
         header = self.table.horizontalHeader()
         header.setSortIndicatorShown(self.sort is not None)
         if self.sort is not None:
@@ -1141,6 +1175,7 @@ class Window(Workspace, QWidget):
                         )
                         if self.delivery.account:
                             self.delivery.queue.extend(core.summaries(cfg, alerts))
+                self.update_counts()
                 if self.ident in reports:
                     self.select(self.watches.currentItem())
             if self.chats:
@@ -1152,6 +1187,8 @@ class Window(Workspace, QWidget):
                             self.tray.notify(ident, alerts, chat=True)
                         if notify and self.same_account():
                             self.delivery.enqueue_chats(ident, telegram_scan.phone_messages(alerts))
+                if updates:
+                    self.update_counts()
                 if self.ident in updates:
                     self.render()
             self.chat_info()

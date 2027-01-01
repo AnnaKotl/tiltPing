@@ -15,6 +15,7 @@ import sites
 import subscriptions
 from desktop import marks
 from desktop.i18n import t
+from desktop import activity
 
 WEB = {"olx": "OLX", "prom": "Prom"}
 SOURCES = {**WEB, "tg": "Telegram"}
@@ -143,6 +144,8 @@ def clear_data(db, *, reset=False):
         else:
             for table in ("listings", "checks", "ready", "tg_listings", "tg_ready"):
                 db.execute(f"DELETE FROM {table}")
+            for table in ("observations", "tg_observations"):
+                db.execute(f"UPDATE {table} SET unread=0")
             db.execute("UPDATE watches SET rev=rev+1,due=0,checked=0,status=''")
 
 
@@ -202,6 +205,7 @@ def database(path):
 
     setup(db)
     marks.setup(db)
+    activity.setup(db)
     return db
 
 
@@ -338,6 +342,14 @@ def apply(db, token, results, now, *, once=False):
             )
             previous = prior(item, old, tracked)
             marks.remember(db, ident, item.key, item.title)
+            activity.observe(
+                db,
+                ident,
+                item.key,
+                now,
+                item.price if tracked else None,
+                (previous or (ready and not old)) and in_budget(cfg, item),
+            )
             if previous or (ready and not old):
                 db.execute(
                     """INSERT INTO events(watch,key,title,url,price,previous,stamp)

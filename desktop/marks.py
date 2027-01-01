@@ -4,7 +4,7 @@ import unicodedata
 from hashlib import sha256
 
 FLAGS = ("watching", "favorite", "contact", "ignored", "closed", "muted")
-FILTERS = ("active", "all", *FLAGS, "repeat", "down", "up")
+FILTERS = ("active", "all", "unread", *FLAGS, "repeat", "down", "up")
 
 
 def table(key):

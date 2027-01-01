@@ -95,6 +95,17 @@ class SearchForm(QWidget):
             "До шести варіантів назви через кому. На сайти йдуть перші два різні запити. У локальній перевірці регістр, пробіли й розділові знаки не впливають на збіг."
         )
         info.setToolTip(self.tip)
+        self.tip += "\n\n" + t("Приклад для iPhone 17 Pro на 256 ГБ")
+        self.tip += "\n" + t("Назви — iPhone 17 Pro, Айфон 17 Про")
+        self.tip += "\n" + t(
+            "Додатково — 256. Слово «новий» у цьому списку пропустить і новий телефон з іншою пам’яттю."
+        )
+        self.tip += "\n" + t(
+            "Виключити — Pro Max, Про Макс, чохол для, скло для, кабель для, шнур для, зарядка для, на запчастини, case for."
+        )
+        self.tip += "\n\n" + t(
+            "Окреме слово «чохол» відсіє й телефон із чохлом у комплекті. Якщо пам’ять неважлива, залиш додаткові слова порожніми."
+        )
         box.addLayout(
             line(
                 label(
@@ -119,7 +130,7 @@ class SearchForm(QWidget):
         if cfg and cfg["name"] not in (cfg["any"][0], ", ".join(cfg["any"])):
             self.alias.setText(cfg["name"])
         self.terms = self.field(
-            box, t("Назва товару"), ", ".join(cfg.get("any", [])), t("Наприклад, iPhone 17 Pro")
+            box, t("Назва товару"), ", ".join(cfg.get("any", [])), t("iPhone 17 Pro, Айфон 17 Про")
         )
         box.addWidget(
             label(
@@ -171,10 +182,16 @@ class SearchForm(QWidget):
         fields.addLayout(left, 1)
         fields.addLayout(right, 1)
         self.require = self.field(
-            left, t("Додаткові слова"), ", ".join(cfg.get("require", [])), t("Будь-яке зі списку")
+            left,
+            t("Додаткові слова"),
+            ", ".join(cfg.get("require", [])),
+            t("256 · для 256 ГБ або 256 GB"),
         )
         self.exclude = self.field(
-            right, t("Виключити"), ", ".join(cfg.get("exclude", [])), t("Чохол, запчастини")
+            right,
+            t("Виключити"),
+            ", ".join(cfg.get("exclude", [])),
+            t("Pro Max, чохол для, скло для"),
         )
         filters_box.addWidget(
             label(
@@ -366,6 +383,7 @@ class SearchForm(QWidget):
         field.setText(value)
         field.setFixedHeight(40)
         field.setAccessibleName(title)
+        field.example = hint
         field.setPlaceholderText(hint)
         name = label(title, "section")
         name.setBuddy(field)
