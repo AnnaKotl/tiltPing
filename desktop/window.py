@@ -267,7 +267,7 @@ class Window(Workspace, QWidget):
         )
         self.filter_note = label("", "muted")
         self.clear_filters = button(t("Скинути фільтри"), self.reset_filters, "flat")
-        self.read_all = button(t("Усе переглянуто"), self.read_search, "flat")
+        self.read_all = button(t("Позначити всі як переглянуті"), self.read_search, "flat")
         layout.addLayout(line(self.filter_note, None, self.read_all, self.clear_filters))
         self.summary = label("", "summary")
         self.summary.setToolTip(
@@ -921,18 +921,17 @@ class Window(Workspace, QWidget):
             self.subtitle.setVisible(bool(self.subtitle.text()))
             return
         self.subtitle.show()
+        checked = {}
         for entry in self.db.execute(
             "SELECT * FROM checks WHERE watch=? ORDER BY site", (self.ident,)
         ):
             success = entry["success"]
             if success:
                 stale = time() - success > self.cfg["minutes"] * 120
-                parts.append(
-                    core.SOURCES[entry["site"]]
-                    + " · "
-                    + (t("Застарілі дані") + " " if stale else "")
-                    + relative(success)
-                )
+                state = (t("Застарілі дані") + " " if stale else "") + relative(success)
+                checked.setdefault(state, []).append(core.SOURCES[entry["site"]])
+        for state, sources in checked.items():
+            parts.append(" + ".join(sources) + "  " + state)
         if not row["active"]:
             parts.append(t("На паузі"))
         elif row["due"] > time():
@@ -1027,7 +1026,9 @@ class Window(Workspace, QWidget):
         elif filtered:
             title, hint = (
                 t("За цими фільтрами порожньо"),
-                t("Зміни фільтри або покажи всі оголошення."),
+                t("Зміни фільтри або вимкни «Показувати лише в бюджеті» в налаштуваннях пошуку.")
+                if self.cfg.get("strict_budget")
+                else t("Зміни фільтри або покажи всі оголошення."),
             )
         elif change:
             title, hint = (
@@ -1099,7 +1100,7 @@ class Window(Workspace, QWidget):
                 or self.filter.categories != ("active",)
             )
         )
-        self.filter_note.setText(t("{n} із {total}", n=matching, total=total))
+        self.filter_note.setText(t("За фільтром {n} із {total}", n=matching, total=total))
         self.table.display(rows[: self.limit], self.cfg, changes, self.dark)
         self.update_counts()
         header = self.table.horizontalHeader()

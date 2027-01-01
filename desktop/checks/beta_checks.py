@@ -16,6 +16,7 @@ from desktop import activity, backup, core, history, marks, updates, telegram_sc
 from desktop.background import Tray
 from desktop.checks.refinement_checks import offer
 from desktop.listing import timeline
+from desktop.results import title_lines
 from desktop.window import Window
 
 
@@ -77,6 +78,32 @@ class Beta(unittest.TestCase):
         self.assertFalse(form.rozetka.isEnabled())
         self.assertFalse(form.rozetka.isChecked())
         self.assertNotIn("rozetka", form.sources)
+
+    def test_listing_title_wraps_without_changing_the_underlying_title(self):
+        title = "iPhone 17 Pro 256 GB"
+        self.scan([offer(31000, title=title)])
+        w = self.window()
+        metrics = w.table.fontMetrics()
+        width = metrics.horizontalAdvance("iPhone 17 Pro")
+        self.assertEqual(title_lines(title, metrics, width), ("iPhone 17 Pro", "256 GB"))
+        self.assertEqual(title_lines(title, metrics, width * 3), (title, ""))
+        first, second = title_lines(title * 5, metrics, width)
+        self.assertTrue(second.endswith("…"))
+        self.assertTrue(all(metrics.horizontalAdvance(s) <= width for s in (first, second)))
+        self.assertEqual(w.table.item(0, 0).toolTip(), title)
+
+    def test_source_times_combine_only_when_equal(self):
+        cfg = dict(self.cfg, sources=["olx", "prom"])
+        core.save(self.db, cfg, self.ident)
+        token, pages = next(iter(core.plan(self.db, 0).items()))
+        core.apply(self.db, token, dict.fromkeys(pages, []), 100)
+        w = self.window()
+        self.assertIn("OLX + Prom", w.subtitle.text())
+        with self.db:
+            self.db.execute("UPDATE checks SET success=500 WHERE site='prom'")
+        w.reload()
+        self.assertNotIn("OLX + Prom", w.subtitle.text())
+        self.assertIn("Prom", w.subtitle.text())
 
     def test_dot_and_history_survive_restart(self):
         self.scan([offer(41000)])

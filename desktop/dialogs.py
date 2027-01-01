@@ -126,7 +126,7 @@ class SearchForm(QWidget):
         self.alias = QLineEdit()
         self.alias.setAccessibleName(t("Назва пошуку"))
         self.alias.setMaxLength(64)
-        self.alias.setPlaceholderText(t("Назва пошуку · за замовчуванням перша фраза"))
+        self.alias.setPlaceholderText(t("Якщо залишити порожнім, використаємо першу фразу"))
         if cfg and cfg["name"] not in (cfg["any"][0], ", ".join(cfg["any"])):
             self.alias.setText(cfg["name"])
         self.terms = self.field(
@@ -138,6 +138,8 @@ class SearchForm(QWidget):
                 "muted",
             )
         )
+        box.addSpacing(5)
+        box.addWidget(label(t("Назва пошуку"), "section"))
         box.addWidget(self.alias)
         box.addSpacing(6)
         price_row = QGridLayout()

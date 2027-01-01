@@ -63,9 +63,10 @@ class PriceDelegate(QStyledItemDelegate):
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
         amount, previous, budget_state, dark, new = index.data(PRICE)
         painter.save()
-        rect = opt.rect.adjusted(7, 0, -5, -1)
+        rect = opt.rect.adjusted(3, 0, -14, -1)
         painter.setClipRect(rect)
         has_delta = bool(amount and previous and amount != previous)
+        price = core.price(amount) if amount else "—"
         font = opt.font
         font.setPixelSize(14)
         font.setBold(True)
@@ -86,10 +87,17 @@ class PriceDelegate(QStyledItemDelegate):
             painter.setFont(font)
             painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         align = Qt.AlignRight | Qt.AlignVCenter
+        # Never clip a leading digit when a user narrows the price column.
+        if painter.fontMetrics().horizontalAdvance(price) > rect.width():
+            font.setPixelSize(12)
+            painter.setFont(font)
+            if painter.fontMetrics().horizontalAdvance(price) > rect.width():
+                price = "…"
+                has_delta = new = False
         painter.drawText(
             rect.translated(0, -9 if has_delta or new else 0),
             align,
-            core.price(amount) if amount else "—",
+            price,
         )
         font.setPixelSize(11)
         font.setBold(False)
@@ -108,19 +116,40 @@ class PriceDelegate(QStyledItemDelegate):
             )
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setPen(QPen(color, 1.35))
-            painter.drawLine(x, y - 5 * direction, x, y + 5 * direction)
-            for side in (-1, 1):
-                painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
-            painter.drawText(rect.translated(-offset, 10), align, delta)
+            if x >= rect.left() + 5:
+                painter.drawLine(x, y - 5 * direction, x, y + 5 * direction)
+                for side in (-1, 1):
+                    painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
+                painter.drawText(rect.translated(-offset, 10), align, delta)
             painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
-            painter.drawText(rect.translated(0, 10), align, core.price(previous))
+            old = core.price(previous) if offset - 7 <= rect.width() else "…"
+            painter.drawText(rect.translated(0, 10), align, old)
         elif new:
             painter.drawText(rect.translated(0, 10), align, t("Нове"))
         painter.restore()
 
 
+def title_lines(text, metrics, width):
+    """Wrap at a word boundary where possible, keeping the row height fixed."""
+    if metrics.horizontalAdvance(text) <= width:
+        return text, ""
+    # Keep whole words together. For an unbroken model code, let Qt choose a
+    # safe character boundary (including composed characters and emoji).
+    first = ""
+    for word in text.split():
+        candidate = f"{first} {word}" if first else word
+        if metrics.horizontalAdvance(candidate) > width:
+            break
+        first = candidate
+    if not first:
+        first = metrics.elidedText(text, Qt.ElideRight, width).removesuffix("…")
+        if not first or not text.startswith(first):
+            return metrics.elidedText(text, Qt.ElideRight, width), ""
+    return first, metrics.elidedText(text[len(first):].lstrip(), Qt.ElideRight, width)
+
+
 class TwoLines(QStyledItemDelegate):
-    """Reserve the second line for status, even when the title is long."""
+    """Use the second line for a long listing title or the search metadata."""
 
     def sizeHint(self, option, index):
         return QSize(150, 57)
@@ -155,13 +184,19 @@ class TwoLines(QStyledItemDelegate):
                 painter.setRenderHint(QPainter.Antialiasing)
                 painter.setBrush(QColor(accent(dark)))
                 painter.drawEllipse(rect.left() + 1, rect.center().y() - 3, 6, 6)
-                rect.adjust(15, 0, 0, 0)
+        if not sidebar:
+            rect.adjust(15, 0, 0, 0)
         font = opt.font
         font.setPixelSize(14)
         font.setBold(sidebar)
         painter.setFont(font)
         align = Qt.AlignLeft | Qt.AlignVCenter
         painter.setPen(opt.palette.text().color())
+        if not sidebar:
+            text, continuation = title_lines(text, painter.fontMetrics(), rect.width())
+            if continuation:
+                painter.drawText(rect.translated(0, 9), align, continuation)
+                rect.translate(0, -9)
         painter.drawText(
             rect.translated(0, -9 if status else 0),
             align,
