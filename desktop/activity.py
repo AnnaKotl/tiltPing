@@ -13,6 +13,9 @@ def setup(db):
                 priced_at INTEGER, unread INTEGER DEFAULT 0, PRIMARY KEY(watch,key));
             CREATE INDEX IF NOT EXISTS {prefix}pending ON {prefix}observations(watch) WHERE unread=1;
         """)
+        table = prefix + "observations"
+        if "first_currency" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN first_currency TEXT NOT NULL DEFAULT 'UAH'")
     db.executescript("""
         CREATE TEMP TRIGGER clear_observations AFTER DELETE ON main.watches BEGIN
             DELETE FROM tg_observations WHERE watch=old.id;
@@ -26,16 +29,17 @@ def setup(db):
                       SELECT watch,key FROM listings UNION SELECT watch,key FROM events""")
 
 
-def observe(db, ident, key, now, price, changed):
+def observe(db, ident, key, now, price, changed, cc):
     table = "tg_observations" if key.startswith("tg/") else "observations"
     unread = int(bool(changed and not marks.silent(db, ident, key)))
     db.execute(
-        f"""INSERT INTO {table} VALUES(?,?,?,?,?,?)
+        f"""INSERT INTO {table} VALUES(?,?,?,?,?,?,?)
                    ON CONFLICT(watch,key) DO UPDATE SET
+                       first_currency=CASE WHEN first_price IS NULL THEN excluded.first_currency ELSE first_currency END,
                        first_price=coalesce(first_price,excluded.first_price),
                        priced_at=coalesce(priced_at,excluded.priced_at),
                        unread=max(unread,excluded.unread)""",
-        (ident, key, now, price, now if price else None, unread),
+        (ident, key, now, price, now if price else None, unread, cc),
     )
 
 

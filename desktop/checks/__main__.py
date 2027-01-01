@@ -259,6 +259,7 @@ def load_tests(loader, suite, pattern):
     from desktop.checks import (
         beta_checks,
         chat_checks,
+        currency_checks,
         privacy_checks,
         refinement_checks,
         workspace_checks,
@@ -268,6 +269,7 @@ def load_tests(loader, suite, pattern):
     suite.addTests(loader.loadTestsFromModule(beta_checks))
 
     suite.addTests(loader.loadTestsFromModule(chat_checks))
+    suite.addTests(loader.loadTestsFromModule(currency_checks))
     suite.addTests(loader.loadTestsFromModule(privacy_checks))
     suite.addTests(loader.loadTestsFromModule(refinement_checks))
     return suite

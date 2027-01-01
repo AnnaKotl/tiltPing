@@ -56,7 +56,9 @@ If there is no tray, closing the window exits. Use **General** to change the clo
 
 **Connections.** Desktop requests public listings over HTTPS from `www.olx.ua` and `prom.ua` when selected. OLX starts checked. Each selected site receives up to two distinct main phrases in request URLs. To keep chat keywords off the sites, clear both checkboxes. The reader uses Telegram's account API to load dialogs and selected history. The optional bot uses `api.telegram.org` for pairing and delivery. Pair only a bot you control. Pairing can return other pending bot updates. In-flight sends may complete after disconnect. No tiltPing server or analytics service receives Desktop searches.
 
-**Local state.** The search database is unencrypted. Keep it and its backups private. The app uses [SQLite temporary storage](https://www.sqlite.org/pragma.html#pragma_temp_store) for chat matches. If memory storage cannot be confirmed, chat sign-in stays disabled. User credentials, QR images and chat results are kept out of the app's persistent data. The OS can still retain information through swap, crash reports, clipboard history or screenshots. Use a trusted computer, lock the screen when away and review active Telegram devices after an abnormal exit.
+**Currency rates.** When Desktop encounters USD or EUR prices, it requests [official NBU rates](https://bank.gov.ua/ua/open-data/api-dev) over HTTPS from `bank.gov.ua` for the current Kyiv date. The request contains no search terms, prices, budgets or Telegram data. Desktop caches the last successful date and both rates locally. After a failure it can reuse rates up to seven days old and retry after 15 minutes. Clearing results or resetting Desktop clears this cache.
+
+**Local state.** The search database is unencrypted. Keep it and its backups private. Before upgrading, quit Desktop and back up the database if you need to return to an earlier build. Desktop migrates existing prices as UAH. Older builds cannot write the upgraded schema. The app uses [SQLite temporary storage](https://www.sqlite.org/pragma.html#pragma_temp_store) for chat matches. If memory storage cannot be confirmed, chat sign-in stays disabled. User credentials, QR images and chat results are kept out of the app's persistent data. The OS can still retain information through swap, crash reports, clipboard history or screenshots. Use a trusted computer, lock the screen when away and review active Telegram devices after an abnormal exit.
 
 **Verify locally.** In a desktop development environment, run `python -m desktop.checks -q`. [Privacy checks](desktop/checks/privacy_checks.py) simulate HTTPS and Telegram connections, inspect SQLite files and check logout and mixed searches. [Reader tests](desktop/checks/chat_checks.py) cover account isolation, protected posts and alert content. These tests use synthetic data. They cannot certify the OS, a third-party binary or a real account.
 
@@ -97,6 +99,12 @@ Try one example per search. Adjust the terms to match listings you want to see.
   comparable prices in range. Set alerts separately for new listings, drops or entering the range
   from either side. Uncheck all three to silence the search. Older strict searches initially keep
   their budget restriction on alerts.
+- Prices stay in UAH, USD or EUR as listed. Hover over a foreign price to see the approximate
+  UAH equivalent and rate date. Budgets, sorting, statistics and CSV estimates use the latest
+  available rate, including for older rows. Without a usable rate the original price stays visible
+  outside strict filters and is excluded from budget matches and statistics. Rate changes alone
+  never trigger alerts. A switch of currency starts a new comparison without a rise or drop.
+  Several quoted amounts or an unclear price may appear as a dash.
 - Pick 15 or 30 minutes, 1, 3, 6 or 12 hours, 1 day or 7 days. Previously saved valid intervals
   remain available when editing. Website and chat scans have separate queues. Searches due together
   share identical page and chat reads. Each queue starts one request at a time. Large batches can

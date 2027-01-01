@@ -66,12 +66,12 @@ class PriceDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         opt.text = ""
         opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
-        amount, previous, budget_state, dark, new = index.data(PRICE)
+        amount, previous, budget_state, dark, new, cc = index.data(PRICE)
         painter.save()
         rect = opt.rect.adjusted(3, 0, -14, -1)
         painter.setClipRect(rect)
         has_delta = bool(amount and previous and amount != previous)
-        price = core.price(amount) if amount else "—"
+        price = core.price(amount, cc) if amount else "—"
         font = opt.font
         font.setPixelSize(14)
         font.setBold(True)
@@ -110,7 +110,7 @@ class PriceDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#9eafc0" if dark else "#54657a"))
         if has_delta:
             metrics = painter.fontMetrics()
-            old = core.price(previous)
+            old = core.price(previous, cc)
             compact = f"{previous:,}".replace(",", " ")
             percent = f"({percent_change(previous, amount)})"
             # Keep the direction visible even if only one detail fits.
@@ -136,7 +136,7 @@ class PriceDelegate(QStyledItemDelegate):
             for side in (-1, 1):
                 painter.drawLine(x + side * 4, y + direction, x, y + 5 * direction)
         elif new:
-            painter.drawText(rect.translated(0, 10), align, t("Нове"))
+            painter.drawText(rect.translated(0, 10), align, new)
         painter.restore()
 
 
@@ -302,7 +302,7 @@ class Results(QTableWidget):
         self.setWordWrap(False)
         self.cellActivated.connect(self.open_link)
 
-    def display(self, rows, cfg, changes, dark):
+    def display(self, rows, cfg, changes, dark, rates=None):
         self.clear_cell_hint()
         selected = self.currentItem()
         keep = selected.data(Qt.UserRole) if selected else None
@@ -323,19 +323,26 @@ class Results(QTableWidget):
         mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
         mono.setPixelSize(13)
         for i, row in enumerate(rows):
+            cc = row["currency"]
             item = Item(row["key"], row["title"], row["price"], row["url"])
+            conversion = rates.hint(item.price, cc) if rates and cc != "UAH" and item.price else ""
             site = item.key.split("/")[0]
-            prefix = (
-                (core.price(row["previous"]) + " → " if row["previous"] else t("Нове · "))
-                if changes or row["previous"]
-                else ""
+            note = ""
+            if changes and not row["previous"]:
+                note = t("Зміна валюти") if row["switched"] else t("Нове")
+            prefix = note + " · " if note else ""
+            if row["previous"]:
+                prefix = core.price(row["previous"], cc) + " → "
+            notes = (
+                item.title
+                if site == "tg"
+                else " · ".join(core.notes(cfg, Item(item.key, item.title, row["uah"], item.url)))
             )
-            notes = item.title if site == "tg" else " · ".join(core.notes(cfg, item))
             budget_state = core.budget_status(
-                cfg, item.price, not monitor.group_price(cfg, item.title)
+                cfg, row["uah"], not monitor.group_price(cfg, item.title)
             )
             if row["previous"] and notes:
-                notes = "   ·   ".join(filter(None, (prefix + core.price(item.price), notes)))
+                notes = "   ·   ".join(filter(None, (prefix + core.price(item.price, cc), notes)))
             flags = {k: bool(row["silenced" if k == "muted" else k]) for k in marks.FLAGS}
             muted = row["repeat"] or flags["muted"] or flags["ignored"] or flags["closed"]
             tags = []
@@ -359,7 +366,7 @@ class Results(QTableWidget):
                 index = i
             values = (
                 " ".join(item.title.split()),
-                prefix + core.price(item.price),
+                prefix + core.price(item.price, cc),
                 core.SOURCES[site],
                 relative(row["stamp"]),
                 " · ".join(tags),
@@ -384,15 +391,16 @@ class Results(QTableWidget):
                             row["previous"],
                             budget_state if not muted else "",
                             dark,
-                            changes and not row["previous"],
+                            note,
+                            cc,
                         ),
                     )
                     budget = t(BUDGET_TEXT[budget_state]) if budget_state in BUDGET_TEXT else ""
-                    delta = core.price_delta(row["previous"], item.price)
+                    delta = core.price_delta(row["previous"], item.price, cc)
                     if delta:
                         magnitude = percent_change(row["previous"], item.price)
                         value = f"{value}  {delta} · {magnitude}"
-                    cell.setToolTip(" · ".join(filter(None, (value, budget))))
+                    cell.setToolTip(" · ".join(filter(None, (value, conversion, budget))))
                     cell.setData(Qt.AccessibleTextRole, cell.toolTip())
                 if col in (2, 3, 4):
                     color = (

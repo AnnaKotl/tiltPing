@@ -11,6 +11,7 @@ import certifi
 
 import sites
 import subscriptions
+from desktop import currency
 
 LIMIT = 10_000_000
 HOSTS = {"olx": "www.olx.ua", "prom": "prom.ua"}
@@ -34,7 +35,7 @@ def fetch(site, url):
             if len(body) + len(chunk) > LIMIT or time.monotonic() > deadline:
                 raise ValueError("Response limit")
             body.extend(chunk)
-        return sites.parse(site, body.decode("utf-8"))
+        return sites.parse(site, body.decode("utf-8"), make_item=currency.offer)
     finally:
         conn.close()
 

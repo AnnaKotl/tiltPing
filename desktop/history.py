@@ -35,7 +35,7 @@ def rows(
         sql = " UNION ALL ".join(
             f"""
             SELECT l.*,l.seen AS stamp,
-                   (SELECT CASE WHEN e.price=l.price AND l.tracked IS NOT NULL THEN e.previous END FROM {prefix}events e
+                   (SELECT CASE WHEN e.price=l.price AND e.currency=l.currency AND l.tracked IS NOT NULL THEN e.previous END FROM {prefix}events e
                     WHERE e.watch=l.watch AND e.key=l.key ORDER BY e.rowid DESC LIMIT 1) AS previous
             FROM {prefix}listings l WHERE l.watch=:watch
             """
@@ -74,16 +74,16 @@ def rows(
         conditions.append("favorite=1")
     low, high = core.budget_bounds(cfg or {})
     params.update(low=low, high=high, radio=bool(cfg and monitor.radio_search(cfg)))
-    valid = "price>0 AND desktop_comparable(title,:radio)"
-    inside = f"{valid} AND (:low IS NULL OR price>=:low) AND (:high IS NULL OR price<=:high)"
+    valid = "uah>0 AND desktop_comparable(title,:radio)"
+    inside = f"{valid} AND (:low IS NULL OR uah>=:low) AND (:high IS NULL OR uah<=:high)"
     if (cfg or {}).get("strict_budget") and (low or high):
         conditions.append(inside)
     if price_filter:
         conditions.append(
             {
                 "within": inside + " AND (:low IS NOT NULL OR :high IS NOT NULL)",
-                "below": valid + " AND price<:low",
-                "above": valid + " AND price>:high",
+                "below": valid + " AND uah<:low",
+                "above": valid + " AND uah>:high",
                 "unknown": f"NOT (coalesce({valid},0))",
             }[price_filter]
         )
@@ -91,16 +91,16 @@ def rows(
     if sort is not None:
         column = {
             "title": "desktop_word_key(title)",
-            "price": "price",
+            "price": "uah",
             "source": "substr(key,1,instr(key,'/')-1)",
             "stamp": "stamp",
             "marks": "(coalesce(watching,0)*32+coalesce(favorite,0)*16+coalesce(contact,0)*8"
             "+coalesce(ignored,0)*4+coalesce(closed,0)*2+coalesce(silenced,0))",
         }[sort]
         direction = "DESC" if descending else "ASC"
-        empty = "price IS NULL OR price<=0, " if sort == "price" else ""
+        empty = "uah IS NULL OR uah<=0, " if sort == "price" else ""
         order = f"{empty}{column} {direction}, {order}"
-    sql = f"""WITH data AS ({sql}), flags AS ({" UNION ALL ".join(branches)})
+    sql = f"""WITH raw AS ({sql}), data AS (SELECT *,desktop_uah(price,currency) AS uah FROM raw), flags AS ({" UNION ALL ".join(branches)})
             SELECT * FROM data LEFT JOIN flags USING(watch,key)
             WHERE {" AND ".join(f"({c})" for c in conditions)}"""
     if count_only:
@@ -112,13 +112,17 @@ def rows(
 
 
 def analysis(db, ident, cfg):
-    prices = sorted(
-        r["price"]
-        for r in db.execute(
-            "SELECT price,title FROM all_listings WHERE watch=? AND price>0", (ident,)
-        )
-        if not monitor.group_price(cfg, r["title"])
+    entries = db.execute(
+        "SELECT desktop_uah(price,currency) AS uah,currency,title FROM all_listings WHERE watch=? AND price>0",
+        (ident,),
     )
+    prices = []
+    estimated = False
+    for row in entries:
+        if row["uah"] and not monitor.group_price(cfg, row["title"]):
+            prices.append(row["uah"])
+            estimated |= row["currency"] != "UAH"
+    prices.sort()
     if not prices:
         return t("Поки немає однозначних цін.")
     n = len(prices)
@@ -130,7 +134,7 @@ def analysis(db, ident, cfg):
         parts.append(t("У бюджеті") + f"  {count} / {n}")
     else:
         parts.append(t("Цін") + "  " + str(n))
-    return "      ".join(parts)
+    return ("≈ " if estimated else "") + "      ".join(parts)
 
 
 def safe_title(text):
@@ -147,11 +151,14 @@ def export_csv(stream, db, ident, changes, filter_by="all", **view):
     writer.writerow(
         [
             t("Оголошення"),
-            t("Ціна, грн"),
-            t("Було, грн"),
+            t("Ціна"),
+            t("Попередня ціна"),
             t("Джерело"),
             t("Час зміни" if changes else "Останній збіг") + " (UTC)",
             t("Посилання"),
+            t("Валюта"),
+            t("Орієнтовно, грн"),
+            t("Дата курсу НБУ"),
         ]
     )
     for row in rows(db, ident, changes, web_only=True, filter_by=filter_by, **view):
@@ -166,5 +173,8 @@ def export_csv(stream, db, ident, changes, filter_by="all", **view):
                 core.WEB[site],
                 datetime.fromtimestamp(row["stamp"], UTC).isoformat(),
                 row["url"],
+                row["currency"] if row["price"] else "",
+                row["uah"],
+                db.rates.day.isoformat() if row["currency"] != "UAH" and row["uah"] else "",
             ]
         )

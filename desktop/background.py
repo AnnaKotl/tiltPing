@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop import core
+from desktop import currency, core
 from desktop.i18n import t
 from desktop.ui import accent, button, icon, label, line
 
@@ -126,9 +126,10 @@ class Tray(QSystemTrayIcon):
             key = item.key
             if w.settings.value("previews", False, type=bool):
                 title = "tiltPing · " + item.title[:64]
-                body = (core.price(previous) + " → " if previous else t("Нове · ")) + core.price(
-                    item.price
-                )
+                cc = currency.code(item)
+                body = (
+                    core.price(previous, cc) + " → " if previous else t("Нове · ")
+                ) + core.price(item.price, cc)
         self.destination = ident, key
         self.showMessage(title, body, QSystemTrayIcon.MessageIcon.Information, 7000)
 

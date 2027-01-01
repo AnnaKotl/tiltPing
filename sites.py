@@ -46,7 +46,7 @@ def hryvnia(text):
     return int(''.join(values[0].split())) if len(values) == 1 else None
 
 
-def parse(site, html):
+def parse(site, html, *, make_item=None):
     template, card, anchor, price, pattern = SITES[site]
     rows = SoupStrainer(attrs={card[0]: card[1]})
     root = BeautifulSoup(html, 'html.parser', parse_only=rows)
@@ -63,9 +63,11 @@ def parse(site, html):
             continue
         title = link.get_text(' ', strip=True)
         node = row.select_one(price) if price else row
-        amount = hryvnia(node.get_text(' ', strip=True)) if node else None
+        raw = node.get_text(' ', strip=True) if node else ''
         key = site + "/" + match[1]
-        found[key] = Item(key, title, amount, 'https://' + url.netloc + url.path)
+        address = 'https://' + url.netloc + url.path
+        found[key] = (make_item(key, title, raw, address) if make_item
+                      else Item(key, title, hryvnia(raw), address))
     root.decompose()
     if not found:
         raise ValueError(f"{site} returned no recognizable cards")

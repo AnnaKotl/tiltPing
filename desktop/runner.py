@@ -55,11 +55,17 @@ class Runner:
             self.pending = None
         changed = False
         for token, requests in list(self.jobs.items()):
-            if not core.current(self.db, token, token in self.manual):
+            row = core.current(self.db, token, token in self.manual)
+            if not row:
                 del self.jobs[token]
                 self.manual.discard(token)
             elif all(key in self.pages for key in requests):
                 batch = {key: self.pages[key] for key in requests}
+                cards = (card for page in batch.values() for card in page or ())
+                if core.needs_rates(row, cards) and not self.db.rates.ready(
+                    self.db, now, background
+                ):
+                    return alerts if changed else None
                 alerts[token[0]] = core.apply(self.db, token, batch, now, once=token in self.manual)
                 self.manual.discard(token)
                 del self.jobs[token]

@@ -15,7 +15,7 @@ You can start with marketplace searches and connect Telegram later for chat sear
 The current public release offers source archives. Choose the source setup to try it today.
 
 1. Enter a product name and pick a source.
-2. Set a check interval and, if you want, a budget.
+2. Set a check interval and an optional budget in UAH. USD and EUR prices are compared using approximate [NBU conversions](SETUP.md#desktop-privacy).
 3. Start the search. The first successful check fills **Matches** without sending alerts.
 
 Press **⌘F / Ctrl+F** to search saved results. Use the clock to see price history.

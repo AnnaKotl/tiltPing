@@ -113,7 +113,7 @@ class Beta(unittest.TestCase):
         reopened = core.database(self.path / "sample.db")
         self.addCleanup(reopened.close)
         observation, latest, prices = timeline(reopened, self.ident, "olx/a")
-        self.assertEqual(prices, [(110, 36000, 41000), (100, 41000, None)])
+        self.assertEqual(prices, [(110, 36000, 41000, "UAH"), (100, 41000, None, "UAH")])
         self.assertEqual(observation["first_seen"], 100)
         self.assertEqual(latest["seen"], 110)
         self.assertTrue(observation["unread"])

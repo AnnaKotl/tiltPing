@@ -11,7 +11,7 @@ from time import monotonic, time
 from telethon import TelegramClient, errors, functions, types, utils
 from telethon.sessions import MemorySession
 
-import sites
+from desktop import currency
 from desktop.i18n import t
 
 
@@ -110,13 +110,7 @@ async def recent(client, peer, token):
             continue
         # Numeric links cannot later point at an account that acquired the old username.
         link = f"https://t.me/c/{entity.id}/{msg.id}" if isinstance(entity, types.Channel) else ""
-        try:
-            amount = sites.hryvnia(text)
-        except ValueError:
-            amount = None
-        if amount and amount > 999_999_999:
-            amount = None
-        cards.append(sites.Item(f"tg/{token}/{msg.id}", text, amount, link))
+        cards.append(currency.offer(f"tg/{token}/{msg.id}", text, text, link))
     return cards
 
 

@@ -160,6 +160,14 @@ class Settings(QDialog):
                 None,
             )
         )
+        storage.addWidget(
+            label(
+                t(
+                    "Для цін у USD та EUR запитуємо курс НБУ за датою. Ціни й пошукові фрази не передаємо."
+                ),
+                "muted",
+            )
+        )
         storage.addWidget(label(t("Очистити зібрані результати"), "section"))
         storage.addWidget(
             label(

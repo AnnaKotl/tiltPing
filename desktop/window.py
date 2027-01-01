@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop import activity, core, history, i18n, marks, preferences, telegram_scan
+from desktop import activity, core, runner, history, i18n, marks, preferences, telegram_scan
 from desktop.background import Spinner, Tray
 from desktop.category_filter import CategoryFilter
 from desktop.chat_dialogs import Login, end_session
@@ -233,6 +233,9 @@ class Window(Workspace, QWidget):
         layout.addLayout(line(self.status, self.status_help, None))
         self.chat_status = label("", "muted")
         layout.addWidget(self.chat_status)
+        self.rate_note = label("", "muted")
+        self.rate_note.hide()
+        layout.addWidget(self.rate_note)
         self.setup_tools(layout)
         heading.insertWidget(1, self.find_action)
         self.tabs = QTabBar()
@@ -1101,7 +1104,24 @@ class Window(Workspace, QWidget):
             )
         )
         self.filter_note.setText(t("За фільтром {n} із {total}", n=matching, total=total))
-        self.table.display(rows[: self.limit], self.cfg, changes, self.dark)
+        self.table.display(rows[: self.limit], self.cfg, changes, self.dark, self.db.rates)
+        foreign = self.db.execute(
+            "SELECT 1 FROM "
+            + ("all_events" if changes else "all_listings")
+            + " WHERE watch=? AND currency!='UAH' AND price>0 LIMIT 1",
+            (self.ident,),
+        ).fetchone()
+        self.rate_note.setVisible(bool(foreign))
+        if foreign:
+            rates = self.db.rates
+            self.rate_note.setText(
+                t(
+                    "Бюджет і сортування · орієнтовно за курсом НБУ на {day}",
+                    day=rates.day.strftime("%d.%m.%Y"),
+                )
+                if rates.usable()
+                else t("Курс НБУ недоступний. Валютні ціни поза розрахунком бюджету.")
+            )
         self.update_counts()
         header = self.table.horizontalHeader()
         header.setSortIndicatorShown(self.sort is not None)
@@ -1161,7 +1181,24 @@ class Window(Workspace, QWidget):
 
     def tick(self):
         try:
-            minute = int(time()) // 60
+            now = int(time())
+            minute = now // 60
+            rates = self.db.rates
+            if rates.pending or minute != self.last_minute:
+                previous = (rates.day, rates.usable())
+                rates.set_date(now)
+                if rates.pending or (
+                    self.ident
+                    and rates.day != rates.today
+                    and now >= rates.retry
+                    and self.db.execute(
+                        """SELECT 1 FROM all_listings JOIN watches ON watch=watches.id
+                           WHERE currency!='UAH' AND price>0 AND active=1 LIMIT 1"""
+                    ).fetchone()
+                ):
+                    rates.ready(self.db, now, runner.background)
+                if previous != (rates.day, rates.usable()):
+                    self.render()
             if self.ident and minute != self.last_minute:
                 self.last_minute = minute
                 row = self.db.execute("SELECT * FROM watches WHERE id=?", (self.ident,)).fetchone()

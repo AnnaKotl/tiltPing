@@ -1,5 +1,6 @@
 """Local state and scheduling. The UI thread owns the database."""
 
+from decimal import Decimal
 import json
 import os
 import re
@@ -13,7 +14,7 @@ import monitor
 import searches
 import sites
 import subscriptions
-from desktop import marks
+from desktop import marks, currency
 from desktop.i18n import t
 from desktop import activity
 
@@ -112,9 +113,13 @@ def notification_rules(cfg):
     )
 
 
-def should_notify(cfg, item, previous, is_new):
+def should_notify(cfg, item, previous, is_new, rates):
     rules = notification_rules(cfg)
-    inside = budget_status(cfg, item.price, not monitor.group_price(cfg, item.title)) == "within"
+    cc = currency.code(item)
+    inside = (
+        budget_status(cfg, rates.uah(item.price, cc), not monitor.group_price(cfg, item.title))
+        == "within"
+    )
     if rules["within"] and any(budget_bounds(cfg)) and not inside:
         return False
     if is_new:
@@ -124,21 +129,32 @@ def should_notify(cfg, item, previous, is_new):
         and item.price
         and (
             (rules["drop"] and previous > item.price)
-            or (rules["enter"] and inside and budget_status(cfg, previous) in ("below", "above"))
+            or (
+                rules["enter"]
+                and inside
+                and budget_status(cfg, rates.uah(previous, cc)) in ("below", "above")
+            )
         )
     )
 
 
-def in_budget(cfg, item):
+def in_budget(cfg, item, rates):
     return (
         not cfg.get("strict_budget")
-        or budget_status(cfg, item.price, not monitor.group_price(cfg, item.title)) == "within"
+        or budget_status(
+            cfg,
+            rates.uah(item.price, currency.code(item)),
+            not monitor.group_price(cfg, item.title),
+        )
+        == "within"
     )
 
 
 def clear_data(db, *, reset=False):
     """Clear this installation's own SQLite tables in one transaction."""
     with db:
+        db.execute("DELETE FROM nbu_rates")
+        install_rates(db)
         if reset:
             db.execute("DELETE FROM watches")
         else:
@@ -167,8 +183,17 @@ def valid_link(site, url):
         return False
 
 
+class Database(sqlite3.Connection):
+    rates: currency.Rates
+
+
+def install_rates(db):
+    db.rates = currency.Rates(db)
+    db.create_function("desktop_uah", 2, db.rates.uah)
+
+
 def database(path):
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, factory=Database)
     db.row_factory = sqlite3.Row
     db.create_function("desktop_word_key", 1, monitor.norm, deterministic=True)
     db.create_function(
@@ -203,6 +228,14 @@ def database(path):
     """)
     from desktop.telegram_scan import setup
 
+    # Legacy Desktop parsed only UAH. Add columns before cloning the TEMP tables.
+    with db:
+        for table in ("listings", "events"):
+            if "currency" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN currency TEXT NOT NULL DEFAULT 'UAH'")
+        if "switched" not in {r[1] for r in db.execute("PRAGMA table_info(events)")}:
+            db.execute("ALTER TABLE events ADD COLUMN switched INTEGER NOT NULL DEFAULT 0")
+    install_rates(db)
     setup(db)
     marks.setup(db)
     activity.setup(db)
@@ -278,12 +311,55 @@ def plan(db, now, manual=()):
     return requests
 
 
-def prior(item, old, tracked):
-    if old and old[0] and tracked and item.price and old[0] != item.price:
-        return old[0]
+def needs_rates(row, items):
+    if not row:
+        return False
+    cfg = json.loads(row[0])
+    return any(currency.code(item) != "UAH" and monitor.matches(cfg, item.title) for item in items)
+
+
+def observe(db, ident, cfg, item, title, ready, now):
+    """Compare like currencies only. FX rates never enter price history."""
+    prefix = "tg_" if item.key.startswith("tg/") else ""
+    old = db.execute(
+        f"SELECT tracked,currency FROM {prefix}listings WHERE watch=? AND key=?",
+        (ident, item.key),
+    ).fetchone()
+    cc = currency.code(item) if item.price or not old else old["currency"]
+    same = old if old and old["currency"] == cc else None
+    _, tracked = monitor.price_change(cfg, item, same)
+    previous = same[0] if same and tracked and item.price and same[0] != item.price else None
+    changed = bool(previous or (ready and not old))
+    db.execute(
+        f"""INSERT OR REPLACE INTO {prefix}listings
+            (watch,key,title,url,price,tracked,seen,currency) VALUES(?,?,?,?,?,?,?,?)""",
+        (ident, item.key, title, item.url, item.price, tracked, now, cc),
+    )
+    marks.remember(db, ident, item.key, item.title)
+    activity.observe(
+        db,
+        ident,
+        item.key,
+        now,
+        item.price if tracked else None,
+        changed and in_budget(cfg, item, db.rates),
+        cc,
+    )
+    switched = bool(old and old["tracked"] and tracked and not same)
+    if changed or switched:
+        db.execute(
+            f"""INSERT INTO {prefix}events(watch,key,title,url,price,previous,stamp,currency,switched)
+                      VALUES(?,?,?,?,?,?,?,?,?)""",
+            (ident, item.key, title, item.url, item.price, previous, now, cc, switched),
+        )
+    notify = changed and should_notify(cfg, item, previous, not old, db.rates)
+    return previous, notify and not marks.silent(db, ident, item.key)
 
 
 def notes(cfg, item):
+    if currency.code(item) != "UAH":
+        # UAH-specific low-price heuristics must not treat 900 USD as 900 UAH.
+        item = sites.Item(item.key, item.title, None, item.url)
     for note in monitor.match_notes(cfg, item):
         if note.startswith("Групове оголошення ·"):
             yield t("Кілька товарів. Уточни ціну в описі.")
@@ -332,34 +408,9 @@ def apply(db, token, results, now, *, once=False):
                     (ident, site, success, now),
                 )
         for key, (item, ready) in cards.items():
-            old = db.execute(
-                "SELECT tracked FROM listings WHERE watch=? AND key=?", (ident, key)
-            ).fetchone()
-            _, tracked = monitor.price_change(cfg, item, old)
-            db.execute(
-                "INSERT OR REPLACE INTO listings VALUES(?,?,?,?,?,?,?)",
-                (ident, key, item.title, item.url, item.price, tracked, now),
-            )
-            previous = prior(item, old, tracked)
-            marks.remember(db, ident, item.key, item.title)
-            activity.observe(
-                db,
-                ident,
-                item.key,
-                now,
-                item.price if tracked else None,
-                (previous or (ready and not old)) and in_budget(cfg, item),
-            )
-            if previous or (ready and not old):
-                db.execute(
-                    """INSERT INTO events(watch,key,title,url,price,previous,stamp)
-                              VALUES(?,?,?,?,?,?,?)""",
-                    (ident, key, item.title, item.url, item.price, previous, now),
-                )
-                if should_notify(cfg, item, previous, not old) and not marks.silent(
-                    db, ident, item.key
-                ):
-                    alerts.append((item, previous))
+            previous, notify = observe(db, ident, cfg, item, item.title, ready, now)
+            if notify:
+                alerts.append((item, previous))
         if (
             report
             and db.execute("SELECT 1 FROM listings WHERE watch=? LIMIT 1", (ident,)).fetchone()
@@ -372,15 +423,19 @@ def apply(db, token, results, now, *, once=False):
     return alerts
 
 
-def price(amount):
-    return f"{amount:,}".replace(",", " ") + t(" грн") if amount else t("Ціна невідома")
+def price(amount, cc="UAH"):
+    if not amount:
+        return t("Ціна невідома")
+    unit = t(" грн") if cc == "UAH" else " " + cc
+    return f"{amount:,.2f}".replace(",", " ").removesuffix(".00") + unit
 
 
-def price_delta(previous, current):
+def price_delta(previous, current, cc="UAH"):
     if not previous or not current or previous == current:
         return ""
     sign = "−" if current < previous else "+"
-    return f"({sign}{price(abs(current - previous))})"
+    amount = abs(Decimal(str(current)) - Decimal(str(previous)))
+    return f"({sign}{price(amount, cc)})"
 
 
 def summaries(cfg, alerts):
@@ -397,7 +452,8 @@ def summaries(cfg, alerts):
     heading = f"<b>{escape(cfg['name'])}</b> · " + t("оновлень {n}", n=len(alerts))
     text = heading
     for item, previous in alerts:
-        cost = (price(previous) + " → " if previous else t("Нове · ")) + price(item.price)
+        cc = currency.code(item)
+        cost = (price(previous, cc) + " → " if previous else t("Нове · ")) + price(item.price, cc)
         note = " · ".join(notes(cfg, item))
         title = " ".join(item.title.split())[:160]
         link = f'<a href="{escape(item.url)}">{t("Відкрити на")} {SOURCES[item.key.split("/")[0]]} ↗</a>'

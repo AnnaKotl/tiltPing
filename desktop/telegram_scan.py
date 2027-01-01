@@ -6,9 +6,8 @@ from html import escape
 from time import monotonic
 
 import monitor
-from desktop import core, marks
+from desktop import core, currency, runner
 from desktop.i18n import t
-from desktop import activity
 from desktop.telegram_reader import Failure
 
 
@@ -63,35 +62,11 @@ def record(db, ident, cfg, source, cards, now):
                 continue
             if item.url and not core.valid_link("tg", item.url):
                 continue
-            old = db.execute(
-                "SELECT tracked FROM tg_listings WHERE watch=? AND key=?", (ident, item.key)
-            ).fetchone()
-            _, tracked = monitor.price_change(cfg, item, old)
             text = re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", " ".join(item.title.split()))
             title = f"{source.title} · {text[:200]}"
-            db.execute(
-                "INSERT OR REPLACE INTO tg_listings VALUES(?,?,?,?,?,?,?)",
-                (ident, item.key, title, item.url, item.price, tracked, now),
-            )
-            previous = core.prior(item, old, tracked)
-            marks.remember(db, ident, item.key, item.title)
-            activity.observe(
-                db,
-                ident,
-                item.key,
-                now,
-                item.price if tracked else None,
-                (previous or (ready and not old)) and core.in_budget(cfg, item),
-            )
-            if previous or (ready and not old):
-                db.execute(
-                    "INSERT INTO tg_events VALUES(NULL,?,?,?,?,?,?,?)",
-                    (ident, item.key, title, item.url, item.price, previous, now),
-                )
-                if core.should_notify(cfg, item, previous, not old) and not marks.silent(
-                    db, ident, item.key
-                ):
-                    alerts.append((item.price, previous, item.url))
+            previous, notify = core.observe(db, ident, cfg, item, title, ready, now)
+            if notify:
+                alerts.append((item.price, previous, item.url, currency.code(item)))
         db.execute("INSERT OR IGNORE INTO tg_ready VALUES(?,?)", (ident, source.token))
     return alerts
 
@@ -99,8 +74,11 @@ def record(db, ident, cfg, source, cards, now):
 def phone_messages(alerts):
     # No search phrases, chat names, seller text or media leave through the bot.
     blocks = []
-    for amount, previous, url in alerts:
-        cost = (core.price(previous) + " → " if previous else t("Нове · ")) + core.price(amount)
+    for amount, previous, url, *unit in alerts:
+        cc = unit[0] if unit else "UAH"
+        cost = (core.price(previous, cc) + " → " if previous else t("Нове · ")) + core.price(
+            amount, cc
+        )
         block = f"<b>{cost}</b>"
         if url and core.valid_link("tg", url):
             block += f'\n<a href="{escape(url)}">{t("Відкрити в Telegram")} ↗</a>'
@@ -178,8 +156,14 @@ class ChatScan:
             peer, future = self.pending
             if not future.done():
                 return reports
-            self.pending = None
             cards = future.result()
+            if (
+                not isinstance(cards, Failure)
+                and any(core.needs_rates(self.active(token), cards) for token in self.jobs[peer])
+                and not self.db.rates.ready(self.db, now, runner.background)
+            ):
+                return reports
+            self.pending = None
             tokens = self.jobs.pop(peer)
             for token in tokens:
                 row = self.active(token)

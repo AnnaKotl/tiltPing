@@ -33,15 +33,15 @@ def timeline(db, ident, key):
     ).fetchone()
     prefix = "tg_" if key.startswith("tg/") else ""
     changes = db.execute(
-        f"""SELECT price,previous,stamp FROM {prefix}events
+        f"""SELECT price,previous,stamp,currency FROM {prefix}events
                           WHERE watch=? AND key=? ORDER BY stamp DESC,rowid DESC""",
         args,
     )
-    rows = [(r["stamp"], r["price"], r["previous"]) for r in changes]
+    rows = [(r["stamp"], r["price"], r["previous"], r["currency"]) for r in changes]
     if observation and observation["priced_at"]:
         first = (observation["priced_at"], observation["first_price"])
         if not any(row[:2] == first for row in rows):
-            rows.append((*first, None))
+            rows.append((*first, None, observation["first_currency"]))
             rows.sort(key=lambda r: r[0], reverse=True)
     return observation, latest, rows
 
@@ -106,7 +106,10 @@ class Listing(QDialog):
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         box.addWidget(title)
         if latest:
-            box.addWidget(label(core.price(latest["price"]), "heading"))
+            cc = latest["currency"]
+            box.addWidget(label(core.price(latest["price"], cc), "heading"))
+            if latest["price"] and cc != "UAH":
+                box.addWidget(label(parent.db.rates.hint(latest["price"], cc), "muted"))
         box.addLayout(
             line(
                 label(t("Вперше знайдено"), "muted"),
@@ -125,11 +128,11 @@ class Listing(QDialog):
         self.changes = QListWidget()
         self.changes.setAccessibleName(t("Історія ціни"))
         self.changes.setItemDelegate(HistoryPrice(self.changes))
-        for stamp, price, previous in rows:
+        for stamp, price, previous, cc in rows:
             date = timestamp(stamp)
             before = f"{previous:,}".replace(",", " ") + " → " if previous else ""
-            transition = before + core.price(price)
-            delta = core.price_delta(previous, price)
+            transition = before + core.price(price, cc)
+            delta = core.price_delta(previous, price, cc)
             text = f"{date}   {transition} {delta}".rstrip()
             item = QListWidgetItem(text)
             item.setToolTip(text)
