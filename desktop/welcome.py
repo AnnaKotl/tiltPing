@@ -11,7 +11,7 @@ from desktop.ui import accent, button, label, line
 class Welcome(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("tiltPing Desktop · BETA")
+        self.setWindowTitle(t("Знайомство"))
         self.setFixedWidth(515)
         box = QVBoxLayout(self)
         box.setContentsMargins(27, 25, 27, 25)
@@ -32,7 +32,7 @@ class Welcome(QDialog):
                 (
                     t("Вибери частоту перевірок"),
                     t(
-                        "Перша перевірка — без сповіщень. Залиш tiltPing запущеним.\n"
+                        "Перша перевірка — без сповіщень. Залиш застосунок запущеним.\n"
                         "Комп’ютер має бути онлайн і не переходити в режим сну.\n"
                         "Автономний пошук плануємо в наступних версіях."
                     ),
